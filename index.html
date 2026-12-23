@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#06231c">
+<meta name="description" content="Pereira Finance — gestor financiero personal manual. Sin conexión bancaria.">
+<title>Pereira Finance — Personal Finance Manager</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="assets/icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="assets/icons/icon-192.png" alt="" width="38" height="38">
+    <div>
+      <h1>PEREIRA FINANCE</h1>
+      <p>Personal Finance Manager</p>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <button id="themeToggle" class="icon-btn" type="button" aria-label="Cambiar modo claro u oscuro">◐</button>
+    <button id="menuToggle" class="icon-btn" type="button" aria-label="Abrir menú de secciones" aria-expanded="false">☰</button>
+  </div>
+</header>
+
+<!-- Menú secundario: todas las secciones -->
+<nav id="sideMenu" class="side-menu" aria-label="Todas las secciones" hidden>
+  <button type="button" data-nav="dashboard">Dashboard</button>
+  <button type="button" data-nav="movimientos">Movimientos</button>
+  <button type="button" data-nav="cuentas">Cuentas</button>
+  <button type="button" data-nav="presupuestos">Presupuestos</button>
+  <button type="button" data-nav="pagos">Pagos</button>
+  <button type="button" data-nav="deudas">Deudas</button>
+  <button type="button" data-nav="ahorro">Ahorro</button>
+  <button type="button" data-nav="revision">Revisión financiera</button>
+  <button type="button" data-nav="configuracion">Configuración</button>
+</nav>
+
+<main id="app">
+  <!-- ============ DASHBOARD ============ -->
+  <section class="screen active" id="screen-dashboard" aria-label="Dashboard">
+    <div class="hero card">
+      <span class="label">Patrimonio neto</span>
+      <strong class="hero-amount" id="netWorth">0,00 €</strong>
+      <div class="hero-row">
+        <div><span class="label">Dinero disponible</span><strong id="availableMoney">0,00 €</strong></div>
+        <div><span class="label">Saldo total cuentas</span><strong id="accountsTotal">0,00 €</strong></div>
+      </div>
+    </div>
+
+    <div class="cards">
+      <article class="card stat"><span class="label">Ingresos del mes</span><strong class="income" id="monthIncome">0,00 €</strong></article>
+      <article class="card stat"><span class="label">Gastos del mes</span><strong class="expense" id="monthExpense">0,00 €</strong></article>
+      <article class="card stat"><span class="label">Dinero restante</span><strong id="monthRemaining">0,00 €</strong></article>
+      <article class="card stat"><span class="label">Deudas pendientes</span><strong class="expense" id="debtsTotal">0,00 €</strong></article>
+    </div>
+
+    <article class="card panel">
+      <h2>Ingresos frente a gastos</h2>
+      <canvas id="incomeExpenseChart" width="640" height="280" role="img" aria-label="Gráfico de ingresos frente a gastos de los últimos 6 meses"></canvas>
+      <p class="empty" id="chartEmpty">Sin movimientos todavía: el gráfico aparecerá cuando registres ingresos y gastos.</p>
+    </article>
+
+    <article class="card panel">
+      <h2>Gastos por categoría (este mes)</h2>
+      <div id="categoryBreakdown"></div>
+    </article>
+
+    <article class="card panel">
+      <div class="panel-head"><h2>Últimos movimientos</h2><button class="link-btn" type="button" data-nav="movimientos">Ver todos</button></div>
+      <div id="recentMovements" class="list"></div>
+    </article>
+
+    <article class="card panel">
+      <div class="panel-head"><h2>Próximos pagos</h2><button class="link-btn" type="button" data-nav="pagos">Ver todos</button></div>
+      <div id="upcomingPayments" class="list"></div>
+    </article>
+  </section>
+
+  <!-- ============ MOVIMIENTOS ============ -->
+  <section class="screen" id="screen-movimientos" aria-label="Movimientos">
+    <h2 class="screen-title">Movimientos</h2>
+    <article class="card panel">
+      <h3 id="movementFormTitle">Nuevo movimiento</h3>
+      <form id="movementForm" class="form">
+        <input type="hidden" id="movementId">
+        <label>Tipo
+          <select id="movementType" required>
+            <option value="gasto">Gasto</option>
+            <option value="ingreso">Ingreso</option>
+          </select>
+        </label>
+        <label>Concepto
+          <input id="movementConcept" type="text" maxlength="80" placeholder="Ej.: compra, nómina, alquiler" required>
+        </label>
+        <label>Categoría
+          <select id="movementCategory">
+            <option>Comida</option><option>Casa</option><option>Transporte</option>
+            <option>Familia</option><option>Trabajo</option><option>Salud</option>
+            <option>Suscripciones</option><option>Deudas</option><option>Otros</option>
+          </select>
+        </label>
+        <label>Cuenta
+          <select id="movementAccount"><option value="">Sin cuenta</option></select>
+        </label>
+        <label>Importe (€)
+          <input id="movementAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00" required>
+        </label>
+        <label>Fecha
+          <input id="movementDate" type="date" required>
+        </label>
+        <div class="form-actions">
+          <button class="btn primary" type="submit">Guardar</button>
+          <button class="btn ghost" type="button" id="movementCancelEdit" hidden>Cancelar edición</button>
+        </div>
+      </form>
+    </article>
+    <article class="card panel">
+      <h3>Historial</h3>
+      <div id="movementList" class="list"></div>
+    </article>
+  </section>
+
+  <!-- ============ CUENTAS ============ -->
+  <section class="screen" id="screen-cuentas" aria-label="Cuentas">
+    <h2 class="screen-title">Cuentas</h2>
+    <article class="card panel">
+      <h3>Nueva cuenta manual</h3>
+      <form id="accountForm" class="form">
+        <label>Nombre
+          <input id="accountName" type="text" maxlength="60" placeholder="Ej.: Efectivo, Banco, Revolut" required>
+        </label>
+        <label>Saldo actual (€)
+          <input id="accountBalance" type="number" step="0.01" inputmode="decimal" placeholder="0,00" required>
+        </label>
+        <button class="btn primary" type="submit">Añadir cuenta</button>
+      </form>
+      <p class="note">Cuentas manuales: solo nombre y saldo que tú escribes. Nunca IBAN, tarjeta ni claves.</p>
+    </article>
+    <div id="accountList" class="list"></div>
+  </section>
+
+  <!-- ============ PRESUPUESTOS ============ -->
+  <section class="screen" id="screen-presupuestos" aria-label="Presupuestos">
+    <h2 class="screen-title">Presupuestos</h2>
+    <article class="card panel">
+      <h3>Presupuesto mensual por categoría</h3>
+      <form id="budgetForm" class="form">
+        <label>Categoría
+          <select id="budgetCategory">
+            <option>Comida</option><option>Casa</option><option>Transporte</option>
+            <option>Familia</option><option>Trabajo</option><option>Salud</option>
+            <option>Suscripciones</option><option>Deudas</option><option>Otros</option>
+          </select>
+        </label>
+        <label>Límite mensual (€)
+          <input id="budgetLimit" type="number" min="0.01" step="0.01" inputmode="decimal" required>
+        </label>
+        <button class="btn primary" type="submit">Guardar presupuesto</button>
+      </form>
+    </article>
+    <div id="budgetList" class="list"></div>
+  </section>
+
+  <!-- ============ PAGOS ============ -->
+  <section class="screen" id="screen-pagos" aria-label="Pagos">
+    <h2 class="screen-title">Pagos</h2>
+    <article class="card panel">
+      <h3>Nuevo pago recurrente</h3>
+      <form id="paymentForm" class="form">
+        <label>Nombre
+          <input id="paymentName" type="text" maxlength="60" placeholder="Ej.: alquiler, Vodafone, gimnasio" required>
+        </label>
+        <label>Importe (€)
+          <input id="paymentAmount" type="number" min="0.01" step="0.01" inputmode="decimal" required>
+        </label>
+        <label>Día del mes
+          <input id="paymentDay" type="number" min="1" max="31" required>
+        </label>
+        <button class="btn primary" type="submit">Añadir pago</button>
+      </form>
+    </article>
+    <div id="paymentList" class="list"></div>
+  </section>
+
+  <!-- ============ DEUDAS ============ -->
+  <section class="screen" id="screen-deudas" aria-label="Deudas">
+    <h2 class="screen-title">Deudas</h2>
+    <article class="card panel">
+      <h3>Nueva deuda</h3>
+      <form id="debtForm" class="form">
+        <label>Nombre
+          <input id="debtName" type="text" maxlength="60" placeholder="Ej.: tarjeta, préstamo, cama" required>
+        </label>
+        <label>Importe pendiente (€)
+          <input id="debtAmount" type="number" min="0.01" step="0.01" inputmode="decimal" required>
+        </label>
+        <button class="btn primary" type="submit">Añadir deuda</button>
+      </form>
+    </article>
+    <div id="debtList" class="list"></div>
+  </section>
+
+  <!-- ============ AHORRO ============ -->
+  <section class="screen" id="screen-ahorro" aria-label="Ahorro">
+    <h2 class="screen-title">Ahorro</h2>
+    <article class="card panel">
+      <h3>Nueva meta de ahorro</h3>
+      <form id="goalForm" class="form">
+        <label>Meta
+          <input id="goalName" type="text" maxlength="60" placeholder="Ej.: fondo de emergencia, carnet A2" required>
+        </label>
+        <label>Objetivo (€)
+          <input id="goalTarget" type="number" min="0.01" step="0.01" inputmode="decimal" required>
+        </label>
+        <label>Ya ahorrado (€)
+          <input id="goalSaved" type="number" min="0" step="0.01" inputmode="decimal" value="0" required>
+        </label>
+        <button class="btn primary" type="submit">Añadir meta</button>
+      </form>
+    </article>
+    <div id="goalList" class="list"></div>
+  </section>
+
+  <!-- ============ REVISIÓN ============ -->
+  <section class="screen" id="screen-revision" aria-label="Revisión financiera">
+    <h2 class="screen-title">Revisión financiera</h2>
+    <article class="card panel">
+      <h3>Resumen del mes actual</h3>
+      <div id="monthlyReview"></div>
+    </article>
+    <article class="card panel">
+      <h3>Últimos 6 meses</h3>
+      <div id="historyReview"></div>
+    </article>
+  </section>
+
+  <!-- ============ CONFIGURACIÓN ============ -->
+  <section class="screen" id="screen-configuracion" aria-label="Configuración">
+    <h2 class="screen-title">Configuración</h2>
+    <article class="card panel">
+      <h3>Apariencia</h3>
+      <label>Tema
+        <select id="themeSelect">
+          <option value="dark">Oscuro</option>
+          <option value="light">Claro</option>
+        </select>
+      </label>
+    </article>
+    <article class="card panel">
+      <h3>Tus datos</h3>
+      <p class="note">Todo se guarda solo en este navegador (localStorage). Haz copia de vez en cuando.</p>
+      <div class="form-actions">
+        <button class="btn primary" type="button" id="exportBtn">Exportar copia JSON</button>
+        <label class="btn ghost file-label">Importar copia
+          <input id="importInput" type="file" accept="application/json" hidden>
+        </label>
+      </div>
+    </article>
+    <article class="card panel">
+      <h3>Datos de ejemplo</h3>
+      <p class="note">Solo para probar la app. Son datos ficticios, claramente etiquetados, y puedes borrarlos cuando quieras.</p>
+      <button class="btn ghost" type="button" id="demoBtn">Cargar datos de ejemplo</button>
+    </article>
+    <article class="card panel danger">
+      <h3>Borrar todo</h3>
+      <p class="note">Elimina movimientos, cuentas, presupuestos, pagos, deudas y metas de este navegador. No se puede deshacer.</p>
+      <button class="btn danger-btn" type="button" id="wipeBtn">Borrar todos mis datos</button>
+    </article>
+    <p class="motto">«No trabajamos para parecer mejores. Trabajamos para convertirnos en mejores personas».</p>
+  </section>
+</main>
+
+<!-- Barra inferior móvil -->
+<nav class="bottom-nav" aria-label="Navegación principal">
+  <button type="button" data-nav="dashboard" class="active"><span aria-hidden="true">⌂</span>Inicio</button>
+  <button type="button" data-nav="movimientos"><span aria-hidden="true">⇅</span>Movimientos</button>
+  <button type="button" data-nav="cuentas"><span aria-hidden="true">▦</span>Cuentas</button>
+  <button type="button" data-nav="pagos"><span aria-hidden="true">◷</span>Pagos</button>
+  <button type="button" data-nav="configuracion"><span aria-hidden="true">⚙</span>Ajustes</button>
+</nav>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
