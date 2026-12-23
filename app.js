@@ -16,16 +16,44 @@ const THEME_KEY = "pereira-finance-theme";
 function emptyState() {
   return { movements: [], accounts: [], budgets: [], payments: [], debts: [], goals: [] };
 }
+/* Sanea cualquier estado (guardado o importado): descarta elementos
+   corruptos o incompletos para que nunca rompan la app. */
+function sanitizeState(p) {
+  const s = emptyState();
+  if (!p || typeof p !== "object" || Array.isArray(p)) return null;
+  const num = (v) => (Number.isFinite(v) ? Math.round(v) : null);
+  const str = (v, max) => (typeof v === "string" ? v.slice(0, max || 120) : "");
+  const id = (v) => (typeof v === "string" && v ? v : uid());
+  if (Array.isArray(p.movements)) s.movements = p.movements.filter((m) => m && typeof m === "object")
+    .map((m) => ({ id: id(m.id), type: m.type === "ingreso" ? "ingreso" : "gasto",
+      concept: str(m.concept, 80), category: str(m.category, 40) || "Otros",
+      accountId: str(m.accountId, 60), cents: num(m.cents),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(m.date || "") ? m.date : todayIso() }))
+    .filter((m) => m.cents !== null && m.cents > 0 && m.concept);
+  if (Array.isArray(p.accounts)) s.accounts = p.accounts.filter((a) => a && typeof a === "object")
+    .map((a) => ({ id: id(a.id), name: str(a.name, 60), cents: num(a.cents) }))
+    .filter((a) => a.cents !== null && a.name);
+  if (Array.isArray(p.budgets)) s.budgets = p.budgets.filter((b) => b && typeof b === "object")
+    .map((b) => ({ id: id(b.id), category: str(b.category, 40), limitCents: num(b.limitCents) }))
+    .filter((b) => b.limitCents !== null && b.limitCents > 0 && b.category);
+  if (Array.isArray(p.payments)) s.payments = p.payments.filter((x) => x && typeof x === "object")
+    .map((x) => ({ id: id(x.id), name: str(x.name, 60), cents: num(x.cents),
+      day: Math.min(31, Math.max(1, Math.round(Number(x.day)) || 1)) }))
+    .filter((x) => x.cents !== null && x.cents > 0 && x.name);
+  if (Array.isArray(p.debts)) s.debts = p.debts.filter((d) => d && typeof d === "object")
+    .map((d) => ({ id: id(d.id), name: str(d.name, 60), cents: num(d.cents) }))
+    .filter((d) => d.cents !== null && d.cents > 0 && d.name);
+  if (Array.isArray(p.goals)) s.goals = p.goals.filter((g) => g && typeof g === "object")
+    .map((g) => ({ id: id(g.id), name: str(g.name, 60), targetCents: num(g.targetCents),
+      savedCents: Math.max(0, num(g.savedCents) || 0) }))
+    .filter((g) => g.targetCents !== null && g.targetCents > 0 && g.name);
+  return s;
+}
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const p = JSON.parse(raw);
-      const s = emptyState();
-      for (const k of Object.keys(s)) if (Array.isArray(p[k])) s[k] = p[k];
-      return s;
-    }
-  } catch (e) { /* si algo falla, estado vacío */ }
+    if (raw) return sanitizeState(JSON.parse(raw)) || emptyState();
+  } catch (e) { /* JSON corrupto: estado vacío, la app no se rompe */ }
   return emptyState();
 }
 let state = loadState();
@@ -50,7 +78,10 @@ function toast(msg) {
 }
 
 /* ---------- Fechas ---------- */
-function todayIso() { return new Date().toISOString().slice(0, 10); }
+function todayIso() {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
 function monthKey(iso) { return iso.slice(0, 7); }
 function currentMonthKey() { return todayIso().slice(0, 7); }
 function monthLabel(key) {
@@ -82,7 +113,11 @@ function accountName(id) {
 /* ---------- Navegación entre pantallas ---------- */
 function showScreen(name) {
   document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.id === "screen-" + name));
-  document.querySelectorAll("[data-nav]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-nav") === name));
+  document.querySelectorAll("[data-nav]").forEach((b) => {
+    const on = b.getAttribute("data-nav") === name;
+    b.classList.toggle("active", on);
+    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
   $("sideMenu").hidden = true;
   $("menuToggle").setAttribute("aria-expanded", "false");
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -318,6 +353,12 @@ function renderReview(income, expense) {
     <tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Balance</th></tr>${rows}</table>`;
 }
 
+/* Ajusta el saldo de la cuenta de un movimiento (signo +1 aplica, -1 deshace) */
+function adjustAccount(m, sign) {
+  const acc = state.accounts.find((a) => a.id === m.accountId);
+  if (acc) acc.cents += sign * (m.type === "ingreso" ? m.cents : -m.cents);
+}
+
 /* ---------- Formularios (crear / editar / borrar) ---------- */
 $("movementForm").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -333,13 +374,16 @@ $("movementForm").addEventListener("submit", (e) => {
   const editId = $("movementId").value;
   if (editId) {
     const m = state.movements.find((x) => x.id === editId);
-    if (m) Object.assign(m, data);
+    if (m) {
+      adjustAccount(m, -1); /* deshace el efecto anterior en su cuenta */
+      Object.assign(m, data);
+      adjustAccount(m, 1);  /* aplica el efecto nuevo */
+    }
     toast("Movimiento actualizado");
   } else {
-    state.movements.push({ id: uid(), ...data });
-    /* Si hay cuenta elegida, su saldo se ajusta con el movimiento */
-    const acc = state.accounts.find((a) => a.id === data.accountId);
-    if (acc) acc.cents += data.type === "ingreso" ? cents : -cents;
+    const m = { id: uid(), ...data };
+    state.movements.push(m);
+    adjustAccount(m, 1);
     toast("Movimiento guardado");
   }
   saveState(); resetMovementForm(); render();
@@ -399,7 +443,13 @@ document.addEventListener("click", (e) => {
     if (id) { state[key] = state[key].filter((x) => x.id !== id); saveState(); render(); toast("Eliminado"); return true; }
     return false;
   };
-  if (del("data-delete-movement", "movements")) return;
+  const delMovementId = t.getAttribute("data-delete-movement");
+  if (delMovementId) {
+    const m = state.movements.find((x) => x.id === delMovementId);
+    if (m) adjustAccount(m, -1);
+    state.movements = state.movements.filter((x) => x.id !== delMovementId);
+    saveState(); render(); toast("Eliminado"); return;
+  }
   if (del("data-delete-account", "accounts")) return;
   if (del("data-delete-budget", "budgets")) return;
   if (del("data-delete-payment", "payments")) return;
@@ -425,6 +475,7 @@ document.addEventListener("click", (e) => {
   const payDebtId = t.getAttribute("data-pay-debt");
   if (payDebtId) {
     const d = state.debts.find((x) => x.id === payDebtId);
+    if (!d) return;
     const raw = prompt("¿Cuánto abonas a «" + d.name + "»? Pendiente: " + fmt(d.cents) + " (€)");
     if (raw === null) return;
     const cents = toCents(raw.replace(",", "."));
@@ -437,6 +488,7 @@ document.addEventListener("click", (e) => {
   const addGoalId = t.getAttribute("data-add-goal");
   if (addGoalId) {
     const g = state.goals.find((x) => x.id === addGoalId);
+    if (!g) return;
     const raw = prompt("¿Cuánto aportas a «" + g.name + "»? (€)");
     if (raw === null) return;
     const cents = toCents(raw.replace(",", "."));
@@ -460,9 +512,13 @@ $("importInput").addEventListener("change", (e) => {
   if (!file) return;
   file.text().then((text) => {
     const p = JSON.parse(text);
-    const s = emptyState();
-    for (const k of Object.keys(s)) if (Array.isArray(p[k])) s[k] = p[k];
-    if (!confirm("Importar reemplazará tus datos actuales de este navegador. ¿Continuar?")) return;
+    const known = ["movements", "accounts", "budgets", "payments", "debts", "goals"];
+    if (!p || typeof p !== "object" || Array.isArray(p) || !known.some((k) => Array.isArray(p[k]))) {
+      toast("Archivo no válido: no es una copia de Pereira Finance"); return;
+    }
+    const s = sanitizeState(p);
+    const total = known.reduce((n, k) => n + s[k].length, 0);
+    if (!confirm("La copia contiene " + total + " registros válidos. Importar reemplazará tus datos actuales de este navegador. ¿Continuar?")) return;
     state = s; saveState(); render(); toast("Copia importada");
   }).catch(() => toast("Archivo no válido"));
   e.target.value = "";

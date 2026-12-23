@@ -3,16 +3,13 @@
    Cachea solo los archivos propios de la app para funcionar sin conexión.
    Los datos financieros viven en localStorage, nunca en la caché. */
 
-const CACHE_NAME = "pereira-finance-v2";
+const CACHE_NAME = "pereira-finance-v3";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
-  "./manifest.json"
-];
-/* Iconos opcionales: si aún no están en el repo, su 404 no debe tumbar la instalación */
-const OPTIONAL_ASSETS = [
+  "./manifest.json",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png"
 ];
@@ -20,8 +17,8 @@ const OPTIONAL_ASSETS = [
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(ASSETS)
-        .then(() => Promise.all(OPTIONAL_ASSETS.map((url) => cache.add(url).catch(() => null)))))
+      /* add individual con catch: un 404 puntual no tumba la instalación */
+      .then((cache) => Promise.all(ASSETS.map((url) => cache.add(url).catch(() => null))))
       .then(() => self.skipWaiting())
   );
 });
@@ -40,8 +37,11 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        /* Solo se cachean respuestas correctas del propio origen */
+        if (response.ok && new URL(event.request.url).origin === self.location.origin) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
         return response;
       })
       .catch(() => caches.match(event.request).then((cached) => cached || caches.match("./index.html")))
