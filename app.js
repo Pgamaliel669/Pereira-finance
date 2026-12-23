@@ -200,7 +200,7 @@ function render() {
   list.filter((m) => m.type === "gasto").forEach((m) => { byCat[m.category] = (byCat[m.category] || 0) + m.cents; });
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
   $("categoryBreakdown").innerHTML = cats.length === 0
-    ? emptyMsg("Sin gastos este mes todavía.")
+    ? emptyMsg("Aún no hay gastos este mes. Cuando registres uno, aquí verás en qué categorías se va tu dinero.")
     : cats.map(([cat, cents]) => `
         <div class="cat-row"><span>${escapeHtml(cat)}</span><strong>${fmt(cents)}</strong>
         <div class="bar"><div style="width:${expense ? Math.round((cents / expense) * 100) : 0}%"></div></div></div>`).join("");

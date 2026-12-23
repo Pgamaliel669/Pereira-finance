@@ -14,7 +14,14 @@
 <body>
 <header class="topbar">
   <div class="brand">
-    <img src="assets/icons/icon-192.png" alt="" width="38" height="38">
+    <!-- Logotipo SVG inline: nunca se ve roto aunque los PNG aún no estén en el repo -->
+    <svg class="brand-logo" width="40" height="40" viewBox="0 0 64 64" role="img" aria-label="Pereira Finance">
+      <rect x="2" y="2" width="60" height="60" rx="14" fill="#06231c" stroke="#c5a46d" stroke-width="2"/>
+      <rect x="14" y="38" width="7" height="14" rx="2" fill="#17a673"/>
+      <rect x="25" y="30" width="7" height="22" rx="2" fill="#17a673"/>
+      <rect x="36" y="22" width="7" height="30" rx="2" fill="#c5a46d"/>
+      <text x="47" y="30" font-family="Georgia,serif" font-size="20" font-weight="bold" fill="#c5a46d">P</text>
+    </svg>
     <div>
       <h1>PEREIRA FINANCE</h1>
       <p>Personal Finance Manager</p>
@@ -61,7 +68,11 @@
     <article class="card panel">
       <h2>Ingresos frente a gastos</h2>
       <canvas id="incomeExpenseChart" width="640" height="280" role="img" aria-label="Gráfico de ingresos frente a gastos de los últimos 6 meses"></canvas>
-      <p class="empty" id="chartEmpty">Sin movimientos todavía: el gráfico aparecerá cuando registres ingresos y gastos.</p>
+      <div class="chart-empty" id="chartEmpty">
+        <span class="chart-empty-icon" aria-hidden="true">▥</span>
+        <p><strong>Aún no hay datos.</strong></p>
+        <p>Cuando registres movimientos, aquí verás tus ingresos frente a gastos de los últimos 6 meses.</p>
+      </div>
     </article>
 
     <article class="card panel">

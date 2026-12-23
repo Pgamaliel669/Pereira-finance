@@ -3,13 +3,16 @@
    Cachea solo los archivos propios de la app para funcionar sin conexión.
    Los datos financieros viven en localStorage, nunca en la caché. */
 
-const CACHE_NAME = "pereira-finance-v1";
+const CACHE_NAME = "pereira-finance-v2";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
-  "./manifest.json",
+  "./manifest.json"
+];
+/* Iconos opcionales: si aún no están en el repo, su 404 no debe tumbar la instalación */
+const OPTIONAL_ASSETS = [
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png"
 ];
@@ -17,7 +20,8 @@ const ASSETS = [
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(ASSETS))
+      .then((cache) => cache.addAll(ASSETS)
+        .then(() => Promise.all(OPTIONAL_ASSETS.map((url) => cache.add(url).catch(() => null)))))
       .then(() => self.skipWaiting())
   );
 });
