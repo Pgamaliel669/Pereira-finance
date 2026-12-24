@@ -239,3 +239,7 @@ button[disabled]{opacity:.55;pointer-events:none}
 .intel-bar span{display:block;height:100%;border-radius:99px}
 .intel-chart{width:100%;height:auto;color:inherit;margin-top:.4rem}
 .intel-svg-label{fill:currentColor;font-size:15px;opacity:.85}
+/* Revisión visual 3.1: filas sin solape en pantallas estrechas */
+.intel-row{flex-wrap:wrap;row-gap:.15rem}
+.intel-row>*{min-width:0}
+@media (max-width:430px){.intel-kpis strong{font-size:1.05rem}.intel-svg-label{font-size:16px}}
