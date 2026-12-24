@@ -283,3 +283,138 @@ table{max-width:100%}
 .goal-emergency-row{margin-top:.7rem;display:grid;gap:.25rem}
 .goal-emergency-row span{overflow-wrap:break-word}
 #screen-ahorro .item,#screen-ahorro .card{min-width:0;max-width:100%}
+
+/* =====================================================================
+   REDISEÑO VISUAL OFICIAL — identidad premium Pereira Finance
+   Paleta: azul petróleo #142536 · verde azulado #247C78 ·
+   blanco humo #F3F5F7 · grafito #252D36 · champán #C5A46D ·
+   rojo suave #D65B5B. Solo presentación: sin cambios de lógica/datos.
+   Los tonos de texto positivo/negativo y champán se aclaran u
+   oscurecen por modo solo lo necesario para contraste accesible;
+   los colores exactos de la paleta se usan en fondos, botones,
+   gráficos y detalles.
+   ===================================================================== */
+:root{
+  --petrol:#142536; --teal:#247C78; --smoke:#F3F5F7;
+  --graphite:#252D36; --champagne:#C5A46D; --soft-red:#D65B5B;
+  /* Alias heredados: los componentes anteriores leen estas variables */
+  --emerald:#142536; --emerald-deep:#0E1B27;
+  --radius:16px; --radius-sm:12px;
+  --shadow:0 1px 3px rgba(20,37,54,.07),0 8px 24px rgba(20,37,54,.05);
+}
+html[data-theme="light"]{
+  --bg:#F3F5F7; --panel:#FFFFFF; --card:#FFFFFF; --card-2:#EDF1F4;
+  --text:#142536; --muted:#4E6172; --border:#D9E0E6; --input:#FFFFFF;
+  --income:#247C78; --expense:#C04545; --warn:#8F713F;
+  --gold:#8F713F; --emerald-bright:#1F6E6A;
+}
+html[data-theme="dark"]{
+  --bg:#171D24; --panel:#252D36; --card:#28313C; --card-2:#313B47;
+  --text:#F3F5F7; --muted:#AEB9C4; --border:#3A4552; --input:#1B2129;
+  --income:#4FB3AD; --expense:#E58A8A; --warn:#C5A46D;
+  --gold:#C5A46D; --emerald-bright:#57B8B2;
+  --shadow:0 1px 3px rgba(0,0,0,.28),0 10px 28px rgba(0,0,0,.22);
+}
+
+/* Tipografía y jerarquía */
+body{
+  font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  line-height:1.5;letter-spacing:.002em;
+}
+h1,h2,h3,.screen-title{letter-spacing:-.012em;font-weight:700}
+.screen-title{font-size:1.45rem}
+.panel h2{font-size:1.12rem}
+.label{font-weight:600;letter-spacing:.07em}
+.hero-amount,.stat strong,.amount,.goal-pct,.intel-kpis strong,
+.item strong,td,th{font-variant-numeric:tabular-nums}
+
+/* Cabecera y marca: azul petróleo en ambos modos, detalle champán */
+.topbar{
+  background:linear-gradient(135deg,#0E1B27,var(--petrol) 60%,#1A3348);
+  color:var(--smoke);border-bottom:1px solid rgba(197,164,109,.45);
+  box-shadow:0 2px 14px rgba(20,37,54,.22);
+}
+.brand h1{color:var(--champagne);font-weight:700}
+.brand p{color:#B9C6D2}
+.icon-btn{
+  border:1px solid rgba(243,245,247,.28);background:rgba(243,245,247,.07);
+  color:var(--smoke);border-radius:12px;
+}
+.icon-btn:hover{background:rgba(243,245,247,.14)}
+
+/* Tarjetas y paneles */
+.card{box-shadow:var(--shadow)}
+.hero{
+  background:linear-gradient(140deg,#1A3348,var(--petrol) 55%,#173B3A);
+  color:var(--smoke);border:1px solid rgba(197,164,109,.4);
+}
+.hero .label{color:#B9C6D2}
+.hero-amount{color:#FFFFFF;font-weight:750}
+.item{box-shadow:none}
+.intel-kpis>div{background:var(--card-2);border-color:var(--border);border-radius:14px}
+.chart-empty{border-color:var(--border);background:var(--card-2)}
+.chart-empty-icon{color:var(--teal)}
+html[data-theme="dark"] .chart-empty-icon{color:var(--income)}
+
+/* Botones y enlaces */
+.btn{font-weight:600}
+.btn:hover{border-color:var(--teal)}
+.btn.primary{background:var(--teal);color:#FFFFFF;border-color:transparent}
+.btn.primary:hover{background:#1F6E6A;border-color:transparent}
+.btn.ghost:hover{border-color:var(--teal);color:var(--emerald-bright)}
+.danger-btn{background:#C04545;color:#FFFFFF}
+.danger-btn:hover{background:#A93A3A;border-color:transparent}
+.link-btn{color:var(--emerald-bright);font-weight:600}
+.filters summary{color:var(--gold)}
+.period-bar .active-period{border-color:var(--champagne);color:var(--gold)}
+.toast{background:var(--petrol);color:var(--smoke);border:1px solid rgba(197,164,109,.5)}
+.toast-undo{border-color:var(--champagne);color:var(--champagne)}
+
+/* Formularios */
+input,select{transition:border-color .2s ease,box-shadow .2s ease}
+input:focus,select:focus{
+  outline:none;border-color:var(--teal);
+  box-shadow:0 0 0 3px rgba(36,124,120,.22);
+}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+
+/* Navegación */
+.bottom-nav{box-shadow:0 -4px 18px rgba(20,37,54,.08)}
+html[data-theme="dark"] .bottom-nav{box-shadow:0 -4px 18px rgba(0,0,0,.3)}
+.bottom-nav button.active{
+  color:var(--emerald-bright);background:var(--card-2);
+  box-shadow:inset 0 2px 0 var(--champagne);
+}
+.side-menu{box-shadow:var(--shadow)}
+.side-menu button.active{color:var(--emerald-bright);background:var(--card-2);font-weight:600}
+.side-menu button:hover{background:var(--card-2)}
+
+/* Progreso, estados y acentos */
+.bar{background:var(--card-2)}
+.bar>div{background:linear-gradient(90deg,var(--teal),var(--champagne))}
+.bar.over>div{background:var(--soft-red)}
+.goal-pct{color:var(--gold)}
+.goal-done{color:var(--income)}
+.audit-head.ok{color:var(--income)}
+.audit-head.warning{color:var(--warn)}
+.audit-head.error{color:var(--expense)}
+.alert{color:var(--expense)}
+.ok{color:var(--income)}
+.amount.transfer,.transfer-icon{color:var(--gold)}
+.transfer-item{border-left:3px solid var(--champagne)}
+.cat-group{color:var(--gold)}
+.day-head,.intel-head,.goal-history summary{color:var(--gold)}
+.intel-bar{background:var(--card-2)}
+
+/* Gráficos SVG de inteligencia: verde azulado / rojo suave de la paleta
+   (CSS prevalece sobre el atributo fill que genera app.js) */
+.intel-chart rect[fill="#17a673"]{fill:var(--teal)}
+html[data-theme="dark"] .intel-chart rect[fill="#17a673"]{fill:var(--income)}
+.intel-chart rect[fill="#e5534b"]{fill:var(--soft-red)}
+.intel-svg-label{fill:var(--muted);opacity:1}
+
+/* Tablas: cabecera discreta, sin tocar anchos mínimos ni scroll interno */
+th{color:var(--muted);font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;font-weight:650}
+.confirm-dialog{background:var(--card);color:var(--text);border-color:var(--border);box-shadow:var(--shadow)}
+.confirm-details{background:var(--card-2)}
+.motto{color:var(--muted)}
