@@ -126,6 +126,33 @@
       </form>
     </article>
     <article class="card panel">
+      <h3 id="transferFormTitle">Nueva transferencia entre cuentas</h3>
+      <p class="note">Mueve dinero entre tus cuentas. No cuenta como ingreso ni como gasto.</p>
+      <p class="note" id="transferHint" hidden>Necesitas al menos dos cuentas para transferir. Crea la segunda en Cuentas.</p>
+      <form id="transferForm" class="form">
+        <input type="hidden" id="transferId">
+        <label>Cuenta de origen
+          <select id="transferFrom" required><option value="">Elige cuenta</option></select>
+        </label>
+        <label>Cuenta de destino
+          <select id="transferTo" required><option value="">Elige cuenta</option></select>
+        </label>
+        <label>Importe (€)
+          <input id="transferAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00" required>
+        </label>
+        <label>Fecha
+          <input id="transferDate" type="date" required>
+        </label>
+        <label>Concepto (opcional)
+          <input id="transferConcept" type="text" maxlength="80" placeholder="Ej.: pasar a ahorro">
+        </label>
+        <div class="form-actions">
+          <button class="btn primary" type="submit">Guardar transferencia</button>
+          <button class="btn ghost" type="button" id="transferCancelEdit" hidden>Cancelar edición</button>
+        </div>
+      </form>
+    </article>
+    <article class="card panel">
       <h3>Historial</h3>
       <div id="movementList" class="list"></div>
     </article>
@@ -299,7 +326,7 @@
     </article>
     <article class="card panel danger">
       <h3>Borrar todo</h3>
-      <p class="note">Elimina movimientos, cuentas, presupuestos, pagos, deudas y metas de este navegador. No se puede deshacer.</p>
+      <p class="note">Elimina movimientos, transferencias, cuentas, presupuestos, pagos, deudas y metas de este navegador. No se puede deshacer.</p>
       <button class="btn danger-btn" type="button" id="wipeBtn">Borrar todos mis datos</button>
     </article>
     <p class="version">Pereira Finance v1.2.0 · Fase 1.2</p>

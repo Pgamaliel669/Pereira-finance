@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================
-   PEREIRA FINANCE — Personal Finance Manager (Fase 2, Módulo 1: categorías)
+   PEREIRA FINANCE — Personal Finance Manager (Fase 2, Módulos 1-2: categorías y transferencias)
    Finanzas personales 100% manuales.
    - Datos solo en este navegador (localStorage).
    - Sin conexión bancaria, sin IBAN, sin tarjetas, sin claves.
@@ -26,7 +26,7 @@ function baseCategories() {
   ];
 }
 function emptyState() {
-  return { movements: [], accounts: [], budgets: [], payments: [], debts: [], goals: [], categories: baseCategories() };
+  return { movements: [], accounts: [], budgets: [], payments: [], debts: [], goals: [], categories: baseCategories(), transfers: [] };
 }
 function normName(v) { return String(v||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
 /* Sanea cualquier estado (guardado o importado): descarta elementos
@@ -53,6 +53,9 @@ function sanitizeState(p) {
     const byName = s.categories.find((c) => c.kind === kind && normName(c.name) === normName(catName));
     return byName ? byName.id : "";
   };
+  if (Array.isArray(p.accounts)) s.accounts = p.accounts.filter((a) => a && typeof a === "object")
+    .map((a) => ({ id: id(a.id), name: str(a.name, 60), cents: num(a.cents) }))
+    .filter((a) => a.cents !== null && a.name);
   if (Array.isArray(p.movements)) s.movements = p.movements.filter((m) => m && typeof m === "object")
     .map((m) => ({ id: id(m.id), type: m.type === "ingreso" ? "ingreso" : "gasto",
       concept: str(m.concept, 80),
@@ -60,9 +63,16 @@ function sanitizeState(p) {
       accountId: str(m.accountId, 60), cents: num(m.cents),
       date: /^\d{4}-\d{2}-\d{2}$/.test(m.date || "") ? m.date : todayIso() }))
     .filter((m) => m.cents !== null && m.cents > 0 && m.concept);
-  if (Array.isArray(p.accounts)) s.accounts = p.accounts.filter((a) => a && typeof a === "object")
-    .map((a) => ({ id: id(a.id), name: str(a.name, 60), cents: num(a.cents) }))
-    .filter((a) => a.cents !== null && a.name);
+  /* Transferencias (Fase 2, Módulo 2): copias anteriores no las traen -> [] */
+  if (Array.isArray(p.transfers)) {
+    const accIds = new Set(s.accounts.map((a) => a.id));
+    s.transfers = p.transfers.filter((t) => t && typeof t === "object")
+      .map((t) => ({ id: id(t.id), fromAccountId: str(t.fromAccountId, 60), toAccountId: str(t.toAccountId, 60),
+        concept: str(t.concept, 80).trim() || "Transferencia", cents: num(t.cents),
+        date: /^\d{4}-\d{2}-\d{2}$/.test(t.date || "") ? t.date : todayIso() }))
+      .filter((t) => t.cents !== null && t.cents > 0 && t.fromAccountId !== t.toAccountId &&
+        accIds.has(t.fromAccountId) && accIds.has(t.toAccountId));
+  }
   if (Array.isArray(p.budgets)) s.budgets = p.budgets.filter((b) => b && typeof b === "object")
     .map((b) => ({ id: id(b.id),
       categoryId: resolveCat(str(b.categoryId, 60), str(b.category, 40), "expense"),
@@ -283,14 +293,14 @@ function render() {
         <div class="bar"><div style="width:${expense ? Math.round((cents / expense) * 100) : 0}%;background:${categoryColor(catId)}"></div></div></div>`).join("");
 
   /* Últimos movimientos y próximos pagos */
-  const recent = [...state.movements].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
-  $("recentMovements").innerHTML = recent.length ? recent.map((m) => movementItem(m, false)).join("")
+  const recent = historyItems(false).slice(0, 5);
+  $("recentMovements").innerHTML = recent.length ? recent.map((x) => x.html).join("")
     : emptyMsg("Todavía no hay movimientos. Añade el primero en Movimientos.");
   $("upcomingPayments").innerHTML = upcomingPaymentsHtml(3);
 
   /* Movimientos */
-  const all = [...state.movements].sort((a, b) => b.date.localeCompare(a.date));
-  $("movementList").innerHTML = all.length ? all.map((m) => movementItem(m, true)).join("")
+  const all = historyItems(true);
+  $("movementList").innerHTML = all.length ? all.map((x) => x.html).join("")
     : emptyMsg("Sin movimientos. Registra tu primer ingreso o gasto arriba.");
 
   /* Selector de cuenta del formulario */
@@ -299,6 +309,16 @@ function render() {
   sel.innerHTML = '<option value="">Sin cuenta</option>' +
     state.accounts.map((a) => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join("");
   sel.value = current;
+
+
+  /* Selectores de transferencia */
+  ["transferFrom", "transferTo"].forEach((idSel) => {
+    const s2 = $(idSel); const cur = s2.value;
+    s2.innerHTML = '<option value="">Elige cuenta</option>' +
+      state.accounts.map((a) => `<option value="${a.id}">${escapeHtml(a.name)} (${fmt(a.cents)})</option>`).join("");
+    if ([...s2.options].some((o) => o.value === cur)) s2.value = cur;
+  });
+  $("transferHint").hidden = state.accounts.length >= 2;
 
   /* Cuentas */
   $("accountList").innerHTML = state.accounts.length ? state.accounts.map((a) => `
@@ -404,6 +424,45 @@ function adjustAccount(m, sign) {
   if (acc) acc.cents += sign * (m.type === "ingreso" ? m.cents : -m.cents);
 }
 
+
+/* ---------- Transferencias entre cuentas (Fase 2, Módulo 2) ----------
+   Colección propia: NO son ingresos ni gastos, así dashboard, gráfico,
+   presupuestos y revisión las ignoran sin tocar sus cálculos. */
+function adjustTransfer(t, sign) {
+  const from = state.accounts.find((a) => a.id === t.fromAccountId);
+  const to = state.accounts.find((a) => a.id === t.toAccountId);
+  if (from) from.cents -= sign * t.cents;
+  if (to) to.cents += sign * t.cents;
+}
+function validateTransfer(data) {
+  if (!data.cents || data.cents <= 0) return "El importe debe ser mayor que 0";
+  if (!data.fromAccountId || !data.toAccountId) return "Elige cuenta de origen y de destino";
+  if (data.fromAccountId === data.toAccountId) return "La cuenta de origen y la de destino no pueden ser la misma";
+  if (!state.accounts.some((a) => a.id === data.fromAccountId) ||
+      !state.accounts.some((a) => a.id === data.toAccountId)) return "Una de las cuentas ya no existe";
+  return null;
+}
+function transferItem(t, withActions) {
+  const actions = withActions
+    ? `<span class="item-actions">
+         <button class="btn ghost small" type="button" data-edit-transfer="${t.id}">Editar</button>
+         <button class="btn ghost small" type="button" data-delete-transfer="${t.id}">Borrar</button>
+       </span>` : "";
+  return `<div class="item transfer-item">
+    <div><strong><span class="transfer-icon" aria-hidden="true">⇄</span> ${escapeHtml(t.concept)}</strong>
+    <small>Transferencia ${escapeHtml(accountName(t.fromAccountId))} → ${escapeHtml(accountName(t.toAccountId))} · ${escapeHtml(t.date)}</small></div>
+    <span class="amount transfer">${fmt(t.cents)}</span>${actions}
+  </div>`;
+}
+/* Historial unificado: movimientos + transferencias por fecha */
+function historyItems(withActions) {
+  const items = [
+    ...state.movements.map((m) => ({ date: m.date, html: movementItem(m, withActions) })),
+    ...state.transfers.map((t) => ({ date: t.date, html: transferItem(t, withActions) })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
+  return items;
+}
+
 /* ---------- Formularios (crear / editar / borrar) ---------- */
 $("movementForm").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -437,6 +496,7 @@ function resetMovementForm() {
   $("movementForm").reset();
   $("movementId").value = "";
   $("movementDate").value = todayIso();
+$("transferDate").value = todayIso();
   $("movementFormTitle").textContent = "Nuevo movimiento";
   $("movementCancelEdit").hidden = true;
 }
@@ -549,6 +609,66 @@ document.addEventListener("click", (e) => {
 });
 
 
+
+$("transferForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const data = {
+    fromAccountId: $("transferFrom").value,
+    toAccountId: $("transferTo").value,
+    concept: $("transferConcept").value.trim() || "Transferencia",
+    cents: toCents($("transferAmount").value),
+    date: $("transferDate").value || todayIso(),
+  };
+  const error = validateTransfer(data);
+  if (error) { toast(error); return; }
+  const editId = $("transferId").value;
+  if (editId) {
+    const t = state.transfers.find((x) => x.id === editId);
+    if (t) { adjustTransfer(t, -1); Object.assign(t, data); adjustTransfer(t, 1); }
+    toast("Transferencia actualizada");
+  } else {
+    const t = { id: uid(), ...data };
+    state.transfers.push(t);
+    adjustTransfer(t, 1);
+    toast("Transferencia guardada");
+  }
+  const from = state.accounts.find((a) => a.id === data.fromAccountId);
+  saveState(); resetTransferForm(); render();
+  if (from && from.cents < 0) toast("Aviso: «" + from.name + "» ha quedado en negativo (" + fmt(from.cents) + ")");
+});
+function resetTransferForm() {
+  $("transferForm").reset();
+  $("transferId").value = "";
+  $("transferDate").value = todayIso();
+  $("transferFormTitle").textContent = "Nueva transferencia entre cuentas";
+  $("transferCancelEdit").hidden = true;
+}
+$("transferCancelEdit").addEventListener("click", resetTransferForm);
+document.addEventListener("click", (e) => {
+  const t = e.target;
+  const delId = t.getAttribute("data-delete-transfer");
+  if (delId) {
+    const tr = state.transfers.find((x) => x.id === delId);
+    if (tr) adjustTransfer(tr, -1);
+    state.transfers = state.transfers.filter((x) => x.id !== delId);
+    saveState(); render(); toast("Transferencia eliminada; saldos revertidos"); return;
+  }
+  const editId = t.getAttribute("data-edit-transfer");
+  if (editId) {
+    const tr = state.transfers.find((x) => x.id === editId);
+    if (!tr) return;
+    $("transferId").value = tr.id;
+    $("transferFrom").value = tr.fromAccountId;
+    $("transferTo").value = tr.toAccountId;
+    $("transferConcept").value = tr.concept;
+    $("transferAmount").value = (tr.cents / 100).toFixed(2);
+    $("transferDate").value = tr.date;
+    $("transferFormTitle").textContent = "Editar transferencia";
+    $("transferCancelEdit").hidden = false;
+    $("transferForm").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+});
+
 /* ---------- Categorías personalizadas (Fase 2, Módulo 1) ---------- */
 function categoryUsage(id) {
   return {
@@ -624,7 +744,7 @@ $("importInput").addEventListener("change", (e) => {
   if (!file) return;
   file.text().then((text) => {
     const p = JSON.parse(text);
-    const known = ["movements", "accounts", "budgets", "payments", "debts", "goals", "categories"];
+    const known = ["movements", "accounts", "budgets", "payments", "debts", "goals", "categories", "transfers"];
     if (!p || typeof p !== "object" || Array.isArray(p) || !known.some((k) => Array.isArray(p[k]))) {
       toast("Archivo no válido: no es una copia de Pereira Finance"); return;
     }
@@ -659,6 +779,7 @@ $("wipeBtn").addEventListener("click", () => {
 
 /* ---------- Arranque ---------- */
 $("movementDate").value = todayIso();
+$("transferDate").value = todayIso();
 applyTheme(localStorage.getItem(THEME_KEY) || "dark");
 render();
 
