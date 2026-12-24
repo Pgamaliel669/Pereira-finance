@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================
-   PEREIRA FINANCE — Personal Finance Manager (Fase 1)
+   PEREIRA FINANCE — Personal Finance Manager (Fase 2, Módulo 1: categorías)
    Finanzas personales 100% manuales.
    - Datos solo en este navegador (localStorage).
    - Sin conexión bancaria, sin IBAN, sin tarjetas, sin claves.
@@ -13,9 +13,22 @@ const STORAGE_KEY = "pereira-finance-v1";
 const THEME_KEY = "pereira-finance-theme";
 
 /* ---------- Estado ---------- */
-function emptyState() {
-  return { movements: [], accounts: [], budgets: [], payments: [], debts: [], goals: [] };
+const CATEGORY_COLORS = ["#17a673", "#c5a46d", "#2f80ed", "#e5534b", "#9b51e0", "#e8a33d", "#00b8a9", "#8995a5"];
+const NO_CATEGORY = "Sin categoría";
+const NO_CATEGORY_COLOR = "#8995a5";
+/* Categorías base que ya usaba la v1: se siembran una sola vez como editables */
+function baseCategories() {
+  const exp = [["Comida",0],["Casa",1],["Transporte",2],["Familia",4],["Salud",3],["Suscripciones",5],["Deudas",6],["Otros",7]];
+  const inc = [["Trabajo",0],["Otros",7]];
+  return [
+    ...exp.map(([name,i]) => ({ id: "base-exp-" + name.toLowerCase(), name, kind: "expense", color: CATEGORY_COLORS[i] })),
+    ...inc.map(([name,i]) => ({ id: "base-inc-" + name.toLowerCase(), name, kind: "income", color: CATEGORY_COLORS[i] })),
+  ];
 }
+function emptyState() {
+  return { movements: [], accounts: [], budgets: [], payments: [], debts: [], goals: [], categories: baseCategories() };
+}
+function normName(v) { return String(v||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
 /* Sanea cualquier estado (guardado o importado): descarta elementos
    corruptos o incompletos para que nunca rompan la app. */
 function sanitizeState(p) {
@@ -24,9 +37,26 @@ function sanitizeState(p) {
   const num = (v) => (Number.isFinite(v) ? Math.round(v) : null);
   const str = (v, max) => (typeof v === "string" ? v.slice(0, max || 120) : "");
   const id = (v) => (typeof v === "string" && v ? v : uid());
+  /* Categorías: si la copia es v1 (sin categories) se siembran las base */
+  if (Array.isArray(p.categories)) {
+    const seen = new Set();
+    s.categories = p.categories.filter((c) => c && typeof c === "object")
+      .map((c) => ({ id: id(c.id), name: str(c.name, 40).trim(),
+        kind: c.kind === "income" ? "income" : "expense",
+        color: CATEGORY_COLORS.includes(c.color) ? c.color : CATEGORY_COLORS[0] }))
+      .filter((c) => { if (!c.name) return false;
+        const k = c.kind + "|" + normName(c.name); if (seen.has(k)) return false; seen.add(k); return true; });
+  }
+  const resolveCat = (catId, catName, kind) => {
+    const byId = s.categories.find((c) => c.id === catId && c.kind === kind);
+    if (byId) return byId.id;
+    const byName = s.categories.find((c) => c.kind === kind && normName(c.name) === normName(catName));
+    return byName ? byName.id : "";
+  };
   if (Array.isArray(p.movements)) s.movements = p.movements.filter((m) => m && typeof m === "object")
     .map((m) => ({ id: id(m.id), type: m.type === "ingreso" ? "ingreso" : "gasto",
-      concept: str(m.concept, 80), category: str(m.category, 40) || "Otros",
+      concept: str(m.concept, 80),
+      categoryId: resolveCat(str(m.categoryId, 60), str(m.category, 40), m.type === "ingreso" ? "income" : "expense"),
       accountId: str(m.accountId, 60), cents: num(m.cents),
       date: /^\d{4}-\d{2}-\d{2}$/.test(m.date || "") ? m.date : todayIso() }))
     .filter((m) => m.cents !== null && m.cents > 0 && m.concept);
@@ -34,8 +64,10 @@ function sanitizeState(p) {
     .map((a) => ({ id: id(a.id), name: str(a.name, 60), cents: num(a.cents) }))
     .filter((a) => a.cents !== null && a.name);
   if (Array.isArray(p.budgets)) s.budgets = p.budgets.filter((b) => b && typeof b === "object")
-    .map((b) => ({ id: id(b.id), category: str(b.category, 40), limitCents: num(b.limitCents) }))
-    .filter((b) => b.limitCents !== null && b.limitCents > 0 && b.category);
+    .map((b) => ({ id: id(b.id),
+      categoryId: resolveCat(str(b.categoryId, 60), str(b.category, 40), "expense"),
+      limitCents: num(b.limitCents) }))
+    .filter((b) => b.limitCents !== null && b.limitCents > 0);
   if (Array.isArray(p.payments)) s.payments = p.payments.filter((x) => x && typeof x === "object")
     .map((x) => ({ id: id(x.id), name: str(x.name, 60), cents: num(x.cents),
       day: Math.min(31, Math.max(1, Math.round(Number(x.day)) || 1)) }))
@@ -108,6 +140,16 @@ function goalsSavedCents() { return state.goals.reduce((s, g) => s + g.savedCent
 function accountName(id) {
   const a = state.accounts.find((x) => x.id === id);
   return a ? a.name : "Sin cuenta";
+}
+function categoryOf(id) { return state.categories.find((c) => c.id === id) || null; }
+function categoryName(id) { const c = categoryOf(id); return c ? c.name : NO_CATEGORY; }
+function categoryColor(id) { const c = categoryOf(id); return c ? c.color : NO_CATEGORY_COLOR; }
+function categoriesOfKind(kind) { return state.categories.filter((c) => c.kind === kind); }
+function fillCategorySelect(sel, kind, includeNone) {
+  const current = sel.value;
+  sel.innerHTML = (includeNone ? `<option value="">${NO_CATEGORY}</option>` : "") +
+    categoriesOfKind(kind).map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
+  if ([...sel.options].some((o) => o.value === current)) sel.value = current;
 }
 
 /* ---------- Navegación entre pantallas ---------- */
@@ -207,7 +249,7 @@ function movementItem(m, withActions) {
        </span>` : "";
   return `<div class="item">
     <div><strong>${escapeHtml(m.concept)}</strong>
-    <small>${escapeHtml(m.category)} · ${escapeHtml(m.date)} · ${escapeHtml(accountName(m.accountId))}</small></div>
+    <small>${escapeHtml(categoryName(m.categoryId))} · ${escapeHtml(m.date)} · ${escapeHtml(accountName(m.accountId))}</small></div>
     <span class="amount ${cls}">${sign}${fmt(m.cents)}</span>${actions}
   </div>`;
 }
@@ -232,13 +274,13 @@ function render() {
 
   /* Gastos por categoría */
   const byCat = {};
-  list.filter((m) => m.type === "gasto").forEach((m) => { byCat[m.category] = (byCat[m.category] || 0) + m.cents; });
+  list.filter((m) => m.type === "gasto").forEach((m) => { const k = m.categoryId || ""; byCat[k] = (byCat[k] || 0) + m.cents; });
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
   $("categoryBreakdown").innerHTML = cats.length === 0
     ? emptyMsg("Aún no hay gastos este mes. Cuando registres uno, aquí verás en qué categorías se va tu dinero.")
-    : cats.map(([cat, cents]) => `
-        <div class="cat-row"><span>${escapeHtml(cat)}</span><strong>${fmt(cents)}</strong>
-        <div class="bar"><div style="width:${expense ? Math.round((cents / expense) * 100) : 0}%"></div></div></div>`).join("");
+    : cats.map(([catId, cents]) => `
+        <div class="cat-row"><span><span class="cat-dot" style="background:${categoryColor(catId)}" aria-hidden="true"></span>${escapeHtml(categoryName(catId))}</span><strong>${fmt(cents)}</strong>
+        <div class="bar"><div style="width:${expense ? Math.round((cents / expense) * 100) : 0}%;background:${categoryColor(catId)}"></div></div></div>`).join("");
 
   /* Últimos movimientos y próximos pagos */
   const recent = [...state.movements].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
@@ -267,11 +309,11 @@ function render() {
 
   /* Presupuestos con alerta */
   $("budgetList").innerHTML = state.budgets.length ? state.budgets.map((b) => {
-    const spent = byCat[b.category] || 0;
+    const spent = byCat[b.categoryId || ""] || 0;
     const pct = b.limitCents ? Math.round((spent / b.limitCents) * 100) : 0;
     const over = spent > b.limitCents;
     return `<div class="item"><div style="flex:1;min-width:200px">
-      <strong>${escapeHtml(b.category)}</strong>
+      <strong><span class="cat-dot" style="background:${categoryColor(b.categoryId)}" aria-hidden="true"></span>${escapeHtml(categoryName(b.categoryId))}</strong>
       <small>${fmt(spent)} de ${fmt(b.limitCents)} (${pct}%)</small>
       <div class="bar${over ? " over" : ""}"><div style="width:${Math.min(pct, 100)}%"></div></div>
       ${over ? `<small class="alert">⚠ Presupuesto superado por ${fmt(spent - b.limitCents)}</small>` : ""}
@@ -306,6 +348,9 @@ function render() {
       </span></div>`;
   }).join("") : emptyMsg("Sin metas de ahorro. Crea la primera: fondo de emergencia, carnet A2…");
 
+  fillCategorySelect($("movementCategory"), $("movementType").value === "ingreso" ? "income" : "expense", true);
+  fillCategorySelect($("budgetCategory"), "expense", true);
+  renderCategories();
   renderReview(income, expense);
   drawChart();
 }
@@ -367,7 +412,7 @@ $("movementForm").addEventListener("submit", (e) => {
   const data = {
     type: $("movementType").value,
     concept: $("movementConcept").value.trim(),
-    category: $("movementCategory").value,
+    categoryId: $("movementCategory").value,
     accountId: $("movementAccount").value,
     cents, date: $("movementDate").value,
   };
@@ -396,6 +441,9 @@ function resetMovementForm() {
   $("movementCancelEdit").hidden = true;
 }
 $("movementCancelEdit").addEventListener("click", resetMovementForm);
+$("movementType").addEventListener("change", () => {
+  fillCategorySelect($("movementCategory"), $("movementType").value === "ingreso" ? "income" : "expense", true);
+});
 
 $("accountForm").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -404,11 +452,11 @@ $("accountForm").addEventListener("submit", (e) => {
 });
 $("budgetForm").addEventListener("submit", (e) => {
   e.preventDefault();
-  const category = $("budgetCategory").value;
+  const categoryId = $("budgetCategory").value;
   const limitCents = toCents($("budgetLimit").value);
-  const existing = state.budgets.find((b) => b.category === category);
+  const existing = state.budgets.find((b) => (b.categoryId || "") === categoryId);
   if (existing) existing.limitCents = limitCents;
-  else state.budgets.push({ id: uid(), category, limitCents });
+  else state.budgets.push({ id: uid(), categoryId, limitCents });
   saveState(); e.target.reset(); render(); toast("Presupuesto guardado");
 });
 $("paymentForm").addEventListener("submit", (e) => {
@@ -463,7 +511,9 @@ document.addEventListener("click", (e) => {
     $("movementId").value = m.id;
     $("movementType").value = m.type;
     $("movementConcept").value = m.concept;
-    $("movementCategory").value = m.category;
+    $("movementType").value = m.type;
+    fillCategorySelect($("movementCategory"), m.type === "ingreso" ? "income" : "expense", true);
+    $("movementCategory").value = m.categoryId || "";
     $("movementAccount").value = m.accountId || "";
     $("movementAmount").value = (m.cents / 100).toFixed(2);
     $("movementDate").value = m.date;
@@ -498,6 +548,68 @@ document.addEventListener("click", (e) => {
   }
 });
 
+
+/* ---------- Categorías personalizadas (Fase 2, Módulo 1) ---------- */
+function categoryUsage(id) {
+  return {
+    movements: state.movements.filter((m) => m.categoryId === id).length,
+    budgets: state.budgets.filter((b) => b.categoryId === id).length,
+  };
+}
+function renderCategories() {
+  const group = (kind, title) => {
+    const list = categoriesOfKind(kind);
+    return `<h4 class="cat-group">${title}</h4>` + (list.length ? list.map((c) => {
+      const u = categoryUsage(c.id);
+      return `<div class="item"><div><strong><span class="cat-dot" style="background:${c.color}" aria-hidden="true"></span>${escapeHtml(c.name)}</strong>
+        <small>${u.movements} movimiento(s)${u.budgets ? " · " + u.budgets + " presupuesto(s)" : ""}</small></div>
+        <span class="item-actions">
+          <button class="btn ghost small" type="button" data-rename-category="${c.id}">Renombrar</button>
+          <button class="btn ghost small" type="button" data-delete-category="${c.id}">Eliminar</button>
+        </span></div>`;
+    }).join("") : emptyMsg("Sin categorías de " + (kind === "income" ? "ingreso" : "gasto") + ". Crea la primera arriba."));
+  };
+  $("categoryList").innerHTML = group("expense", "Gastos") + group("income", "Ingresos");
+}
+function duplicateCategory(name, kind, exceptId) {
+  return state.categories.some((c) => c.kind === kind && c.id !== exceptId && normName(c.name) === normName(name));
+}
+$("categoryForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("categoryName").value.trim();
+  const kind = $("categoryKind").value;
+  if (!name) return;
+  if (duplicateCategory(name, kind, null)) {
+    toast("Ya existe una categoría de " + (kind === "income" ? "ingreso" : "gasto") + " llamada «" + name + "»"); return;
+  }
+  state.categories.push({ id: uid(), name, kind, color: $("categoryColor").value });
+  saveState(); e.target.reset(); render(); toast("Categoría creada");
+});
+document.addEventListener("click", (e) => {
+  const t = e.target;
+  const renameId = t.getAttribute("data-rename-category");
+  if (renameId) {
+    const c = categoryOf(renameId); if (!c) return;
+    const name = prompt("Nuevo nombre para la categoría:", c.name);
+    if (name === null) return;
+    const clean = name.trim();
+    if (!clean) { toast("El nombre no puede estar vacío"); return; }
+    if (duplicateCategory(clean, c.kind, c.id)) { toast("Ya existe otra categoría con ese nombre"); return; }
+    c.name = clean; saveState(); render(); toast("Categoría renombrada"); return;
+  }
+  const deleteId = t.getAttribute("data-delete-category");
+  if (deleteId) {
+    const c = categoryOf(deleteId); if (!c) return;
+    const u = categoryUsage(deleteId);
+    if (!confirm("¿Eliminar la categoría «" + c.name + "»? " + u.movements + " movimiento(s) y " + u.budgets +
+      " presupuesto(s) pasarán a «" + NO_CATEGORY + "». Ningún movimiento se borra.")) return;
+    state.movements.forEach((m) => { if (m.categoryId === deleteId) m.categoryId = ""; });
+    state.budgets.forEach((b) => { if (b.categoryId === deleteId) b.categoryId = ""; });
+    state.categories = state.categories.filter((x) => x.id !== deleteId);
+    saveState(); render(); toast("Categoría eliminada; movimientos en «" + NO_CATEGORY + "»");
+  }
+});
+
 /* ---------- Configuración: exportar / importar / demo / borrar ---------- */
 $("exportBtn").addEventListener("click", () => {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
@@ -512,12 +624,12 @@ $("importInput").addEventListener("change", (e) => {
   if (!file) return;
   file.text().then((text) => {
     const p = JSON.parse(text);
-    const known = ["movements", "accounts", "budgets", "payments", "debts", "goals"];
+    const known = ["movements", "accounts", "budgets", "payments", "debts", "goals", "categories"];
     if (!p || typeof p !== "object" || Array.isArray(p) || !known.some((k) => Array.isArray(p[k]))) {
       toast("Archivo no válido: no es una copia de Pereira Finance"); return;
     }
     const s = sanitizeState(p);
-    const total = known.reduce((n, k) => n + s[k].length, 0);
+    const total = known.filter((k) => k !== "categories").reduce((n, k) => n + s[k].length, 0);
     if (!confirm("La copia contiene " + total + " registros válidos. Importar reemplazará tus datos actuales de este navegador. ¿Continuar?")) return;
     state = s; saveState(); render(); toast("Copia importada");
   }).catch(() => toast("Archivo no válido"));
@@ -529,11 +641,11 @@ $("demoBtn").addEventListener("click", () => {
   const accId = uid();
   state.accounts.push({ id: accId, name: "Ejemplo: Banco", cents: 85000 });
   state.movements.push(
-    { id: uid(), type: "ingreso", concept: "Ejemplo: nómina", category: "Trabajo", accountId: accId, cents: 200000, date: today },
-    { id: uid(), type: "gasto", concept: "Ejemplo: alquiler", category: "Casa", accountId: accId, cents: 79000, date: today },
-    { id: uid(), type: "gasto", concept: "Ejemplo: compra semanal", category: "Comida", accountId: accId, cents: 6540, date: today }
+    { id: uid(), type: "ingreso", concept: "Ejemplo: nómina", categoryId: (state.categories.find((c) => c.kind === "income" && c.name === "Trabajo") || {}).id || "", accountId: accId, cents: 200000, date: today },
+    { id: uid(), type: "gasto", concept: "Ejemplo: alquiler", categoryId: (state.categories.find((c) => c.kind === "expense" && c.name === "Casa") || {}).id || "", accountId: accId, cents: 79000, date: today },
+    { id: uid(), type: "gasto", concept: "Ejemplo: compra semanal", categoryId: (state.categories.find((c) => c.kind === "expense" && c.name === "Comida") || {}).id || "", accountId: accId, cents: 6540, date: today }
   );
-  state.budgets.push({ id: uid(), category: "Comida", limitCents: 30000 });
+  state.budgets.push({ id: uid(), categoryId: (state.categories.find((c) => c.kind === "expense" && c.name === "Comida") || {}).id || "", limitCents: 30000 });
   state.payments.push({ id: uid(), name: "Ejemplo: alquiler", cents: 79000, day: 1 });
   state.debts.push({ id: uid(), name: "Ejemplo: tarjeta", cents: 25000 });
   state.goals.push({ id: uid(), name: "Ejemplo: fondo de emergencia", targetCents: 100000, savedCents: 15000 });
@@ -542,7 +654,7 @@ $("demoBtn").addEventListener("click", () => {
 $("wipeBtn").addEventListener("click", () => {
   if (!confirm("¿Borrar TODOS tus datos de Pereira Finance en este navegador? No se puede deshacer.")) return;
   if (!confirm("Última confirmación: se borran movimientos, cuentas, presupuestos, pagos, deudas y metas.")) return;
-  state = emptyState(); saveState(); render(); toast("Datos borrados");
+  state = emptyState(); saveState(); render(); toast("Datos borrados"); /* emptyState siembra categorías base */
 });
 
 /* ---------- Arranque ---------- */

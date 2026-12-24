@@ -108,11 +108,7 @@
           <input id="movementConcept" type="text" maxlength="80" placeholder="Ej.: compra, nómina, alquiler" required>
         </label>
         <label>Categoría
-          <select id="movementCategory">
-            <option>Comida</option><option>Casa</option><option>Transporte</option>
-            <option>Familia</option><option>Trabajo</option><option>Salud</option>
-            <option>Suscripciones</option><option>Deudas</option><option>Otros</option>
-          </select>
+          <select id="movementCategory"><option value="">Sin categoría</option></select>
         </label>
         <label>Cuenta
           <select id="movementAccount"><option value="">Sin cuenta</option></select>
@@ -161,11 +157,7 @@
       <h3>Presupuesto mensual por categoría</h3>
       <form id="budgetForm" class="form">
         <label>Categoría
-          <select id="budgetCategory">
-            <option>Comida</option><option>Casa</option><option>Transporte</option>
-            <option>Familia</option><option>Trabajo</option><option>Salud</option>
-            <option>Suscripciones</option><option>Deudas</option><option>Otros</option>
-          </select>
+          <select id="budgetCategory"><option value="">Sin categoría</option></select>
         </label>
         <label>Límite mensual (€)
           <input id="budgetLimit" type="number" min="0.01" step="0.01" inputmode="decimal" required>
@@ -260,6 +252,35 @@
           <option value="light">Claro</option>
         </select>
       </label>
+    </article>
+    <article class="card panel">
+      <h3>Categorías</h3>
+      <p class="note">Crea tus categorías de ingresos y gastos. Al eliminar una, sus movimientos pasan a «Sin categoría»: nunca se borran.</p>
+      <form id="categoryForm" class="form">
+        <label>Nombre
+          <input id="categoryName" type="text" maxlength="40" placeholder="Ej.: Mascota, Negocio, Extra" required>
+        </label>
+        <label>Tipo
+          <select id="categoryKind">
+            <option value="expense">Gasto</option>
+            <option value="income">Ingreso</option>
+          </select>
+        </label>
+        <label>Color
+          <select id="categoryColor">
+            <option value="#17a673">Esmeralda</option>
+            <option value="#c5a46d">Dorado</option>
+            <option value="#2f80ed">Azul</option>
+            <option value="#e5534b">Rojo</option>
+            <option value="#9b51e0">Morado</option>
+            <option value="#e8a33d">Ámbar</option>
+            <option value="#00b8a9">Turquesa</option>
+            <option value="#8995a5">Gris</option>
+          </select>
+        </label>
+        <button class="btn primary" type="submit">Crear categoría</button>
+      </form>
+      <div id="categoryList" class="list" style="margin-top:1rem"></div>
     </article>
     <article class="card panel">
       <h3>Tus datos</h3>

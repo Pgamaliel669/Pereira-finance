@@ -168,3 +168,9 @@ table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
   .bottom-nav button{font-size:.66rem}
   .side-menu{left:.8rem;right:.8rem;min-width:0}
 }
+
+/* ===== Fase 2 Módulo 1: categorías personalizadas ===== */
+.cat-dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:.45rem;vertical-align:baseline;flex:0 0 auto}
+.cat-group{margin:.9rem 0 .2rem;color:var(--gold);letter-spacing:.04em;text-transform:uppercase;font-size:.82rem}
+.cat-group:first-child{margin-top:0}
+#categoryList .item{overflow-wrap:anywhere}
