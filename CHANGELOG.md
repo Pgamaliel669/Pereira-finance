@@ -46,9 +46,9 @@ Commit: `aacaf1e`
   mobile first, PWA instalable y publicación en GitHub Pages.
 - Sin conexión bancaria y sin campos de IBAN, tarjeta o claves.
 
-## v2.0.0 — Fase 2.0: gestión financiera ampliada (EN PREPARACIÓN, no estable)
+## v2.0.0 — Fase 2.0: gestión financiera ampliada (24-12-2026)
 
-Rama `feature/fase-2`, pendiente de fusión a `main` y publicación con
+Fusionada desde `feature/fase-2` a `main` y publicada con
 autorización de Gamaliel. La versión estable sigue siendo **v1.2.0**.
 
 - Módulo 1: categorías personalizadas de ingresos y gastos, con migración
