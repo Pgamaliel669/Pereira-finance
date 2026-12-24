@@ -113,10 +113,63 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 function $(id) { return document.getElementById(id); }
-function toast(msg) {
+let toastTimer = null, toastUndoFn = null;
+function toast(msg, undoFn) {
   const t = $("toast");
-  t.textContent = msg; t.hidden = false;
-  setTimeout(() => { t.hidden = true; }, 2600);
+  $("toastMsg").textContent = msg;
+  toastUndoFn = undoFn || null;
+  $("toastUndo").hidden = !undoFn;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; toastUndoFn = null; }, undoFn ? 7000 : 2600);
+}
+/* Confirmación propia accesible antes de eliminar (Fase 2, Módulo 4) */
+function confirmDelete(title, rows) {
+  return new Promise((resolve) => {
+    const dlg = $("confirmDialog");
+    $("confirmTitle").textContent = title;
+    $("confirmDetails").innerHTML = rows.map(([k, v]) =>
+      `<div><span>${escapeHtml(k)}</span><strong>${escapeHtml(v)}</strong></div>`).join("");
+    if (typeof dlg.showModal !== "function") {
+      resolve(confirm(title + "\n" + rows.map(([k, v]) => k + ": " + v).join("\n")));
+      return;
+    }
+    const done = (val) => { cleanup(); if (dlg.open) dlg.close(); resolve(val); };
+    const onOk = () => done(true), onCancel = () => done(false);
+    const onClose = () => { cleanup(); resolve(false); };
+    function cleanup() {
+      $("confirmOk").removeEventListener("click", onOk);
+      $("confirmCancel").removeEventListener("click", onCancel);
+      dlg.removeEventListener("close", onClose);
+    }
+    $("confirmOk").addEventListener("click", onOk);
+    $("confirmCancel").addEventListener("click", onCancel);
+    dlg.addEventListener("close", onClose);
+    dlg.showModal();
+    $("confirmCancel").focus();
+  });
+}
+$("toastUndo").addEventListener("click", () => {
+  const fn = toastUndoFn; toastUndoFn = null;
+  $("toast").hidden = true; clearTimeout(toastTimer);
+  if (fn) fn();
+});
+/* Guardia anti doble pulsación: un envío cada vez por formulario */
+function createSubmitGuard() {
+  let busy = false;
+  return { tryBegin() { if (busy) return false; busy = true; return true; },
+           end() { busy = false; }, get busy() { return busy; } };
+}
+const formGuards = {};
+function beginSubmit(form) {
+  const guard = formGuards[form.id] || (formGuards[form.id] = createSubmitGuard());
+  if (!guard.tryBegin()) return false;
+  form.querySelectorAll('button[type="submit"]').forEach((b) => { b.disabled = true; });
+  setTimeout(() => {
+    guard.end();
+    form.querySelectorAll('button[type="submit"]').forEach((b) => { b.disabled = false; });
+  }, 700);
+  return true;
 }
 
 /* ---------- Fechas ---------- */
@@ -424,6 +477,41 @@ function adjustAccount(m, sign) {
 }
 
 
+/* Borrado y restauración exactos (Fase 2, Módulo 4): deshacer devuelve
+   el registro en su posición y los saldos como estaban. */
+function removeMovement(id) {
+  const index = state.movements.findIndex((x) => x.id === id);
+  if (index < 0) return null;
+  const [record] = state.movements.splice(index, 1);
+  adjustAccount(record, -1);
+  return { record, index };
+}
+function restoreMovement(removed) {
+  if (!removed || state.movements.some((x) => x.id === removed.record.id)) return false;
+  state.movements.splice(Math.min(removed.index, state.movements.length), 0, removed.record);
+  adjustAccount(removed.record, 1);
+  return true;
+}
+function editMovementRecord(m, data) {
+  adjustAccount(m, -1); Object.assign(m, data); adjustAccount(m, 1);
+}
+function removeTransfer(id) {
+  const index = state.transfers.findIndex((x) => x.id === id);
+  if (index < 0) return null;
+  const [record] = state.transfers.splice(index, 1);
+  adjustTransfer(record, -1);
+  return { record, index };
+}
+function restoreTransfer(removed) {
+  if (!removed || state.transfers.some((x) => x.id === removed.record.id)) return false;
+  state.transfers.splice(Math.min(removed.index, state.transfers.length), 0, removed.record);
+  adjustTransfer(removed.record, 1);
+  return true;
+}
+function editTransferRecord(t, data) {
+  adjustTransfer(t, -1); Object.assign(t, data); adjustTransfer(t, 1);
+}
+
 /* ---------- Transferencias entre cuentas (Fase 2, Módulo 2) ----------
    Colección propia: NO son ingresos ni gastos, así dashboard, gráfico,
    presupuestos y revisión las ignoran sin tocar sus cálculos. */
@@ -545,8 +633,10 @@ $("filterClear").addEventListener("click", () => {
 /* ---------- Formularios (crear / editar / borrar) ---------- */
 $("movementForm").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (!beginSubmit(e.target)) return;
   const cents = toCents($("movementAmount").value);
-  if (!cents || cents <= 0) return;
+  if (!cents || cents <= 0) { toast("Importe no válido: debe ser mayor que 0"); return; }
+  if (!$("movementConcept").value.trim()) { toast("Escribe un concepto"); return; }
   const data = {
     type: $("movementType").value,
     concept: $("movementConcept").value.trim(),
@@ -557,11 +647,7 @@ $("movementForm").addEventListener("submit", (e) => {
   const editId = $("movementId").value;
   if (editId) {
     const m = state.movements.find((x) => x.id === editId);
-    if (m) {
-      adjustAccount(m, -1); /* deshace el efecto anterior en su cuenta */
-      Object.assign(m, data);
-      adjustAccount(m, 1);  /* aplica el efecto nuevo */
-    }
+    if (m) editMovementRecord(m, data); /* revierte lo anterior y aplica lo nuevo */
     toast("Movimiento actualizado");
   } else {
     const m = { id: uid(), ...data };
@@ -633,9 +719,20 @@ document.addEventListener("click", (e) => {
   const delMovementId = t.getAttribute("data-delete-movement");
   if (delMovementId) {
     const m = state.movements.find((x) => x.id === delMovementId);
-    if (m) adjustAccount(m, -1);
-    state.movements = state.movements.filter((x) => x.id !== delMovementId);
-    saveState(); render(); toast("Eliminado"); return;
+    if (!m) return;
+    confirmDelete("¿Eliminar este " + m.type + "?", [
+      ["Concepto", m.concept], ["Importe", fmt(m.cents)], ["Fecha", m.date],
+      ["Cuenta", accountName(m.accountId)], ["Categoría", categoryName(m.categoryId)],
+    ]).then((ok) => {
+      if (!ok) return;
+      const removed = removeMovement(delMovementId);
+      if (!removed) { toast("Ese movimiento ya no existe"); return; }
+      saveState(); render();
+      toast("Movimiento eliminado", () => {
+        if (restoreMovement(removed)) { saveState(); render(); toast("Movimiento restaurado"); }
+      });
+    });
+    return;
   }
   if (del("data-delete-account", "accounts")) return;
   if (del("data-delete-budget", "budgets")) return;
@@ -691,6 +788,7 @@ document.addEventListener("click", (e) => {
 
 $("transferForm").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (!beginSubmit(e.target)) return;
   const data = {
     fromAccountId: $("transferFrom").value,
     toAccountId: $("transferTo").value,
@@ -703,7 +801,7 @@ $("transferForm").addEventListener("submit", (e) => {
   const editId = $("transferId").value;
   if (editId) {
     const t = state.transfers.find((x) => x.id === editId);
-    if (t) { adjustTransfer(t, -1); Object.assign(t, data); adjustTransfer(t, 1); }
+    if (t) editTransferRecord(t, data);
     toast("Transferencia actualizada");
   } else {
     const t = { id: uid(), ...data };
@@ -728,9 +826,20 @@ document.addEventListener("click", (e) => {
   const delId = t.getAttribute("data-delete-transfer");
   if (delId) {
     const tr = state.transfers.find((x) => x.id === delId);
-    if (tr) adjustTransfer(tr, -1);
-    state.transfers = state.transfers.filter((x) => x.id !== delId);
-    saveState(); render(); toast("Transferencia eliminada; saldos revertidos"); return;
+    if (!tr) return;
+    confirmDelete("¿Eliminar esta transferencia?", [
+      ["Concepto", tr.concept], ["Importe", fmt(tr.cents)], ["Fecha", tr.date],
+      ["Origen", accountName(tr.fromAccountId)], ["Destino", accountName(tr.toAccountId)],
+    ]).then((ok) => {
+      if (!ok) return;
+      const removed = removeTransfer(delId);
+      if (!removed) { toast("Esa transferencia ya no existe"); return; }
+      saveState(); render();
+      toast("Transferencia eliminada; saldos revertidos", () => {
+        if (restoreTransfer(removed)) { saveState(); render(); toast("Transferencia restaurada"); }
+      });
+    });
+    return;
   }
   const editId = t.getAttribute("data-edit-transfer");
   if (editId) {

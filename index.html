@@ -379,7 +379,19 @@
   <button type="button" data-nav="configuracion"><span aria-hidden="true">⚙</span>Ajustes</button>
 </nav>
 
-<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden>
+  <span id="toastMsg"></span>
+  <button id="toastUndo" class="toast-undo" type="button" hidden>DESHACER</button>
+</div>
+<dialog id="confirmDialog" class="confirm-dialog" aria-labelledby="confirmTitle">
+  <h3 id="confirmTitle">Confirmar eliminación</h3>
+  <div id="confirmDetails" class="confirm-details"></div>
+  <p class="confirm-note">Podrás deshacerlo justo después de eliminar.</p>
+  <div class="confirm-actions">
+    <button id="confirmCancel" class="btn ghost" type="button">Cancelar</button>
+    <button id="confirmOk" class="btn danger-btn" type="button">Eliminar</button>
+  </div>
+</dialog>
 
 <script src="app.js"></script>
 </body>
