@@ -65,13 +65,13 @@ function sanitizeState(p) {
     .filter((m) => m.cents !== null && m.cents > 0 && m.concept);
   /* Transferencias (Fase 2, Módulo 2): copias anteriores no las traen -> [] */
   if (Array.isArray(p.transfers)) {
-    const accIds = new Set(s.accounts.map((a) => a.id));
+    /* Se conservan aunque falte una cuenta (p. ej. borrada): nunca perder
+       registros en silencio; la validación de saldos lo marca como error. */
     s.transfers = p.transfers.filter((t) => t && typeof t === "object")
       .map((t) => ({ id: id(t.id), fromAccountId: str(t.fromAccountId, 60), toAccountId: str(t.toAccountId, 60),
         concept: str(t.concept, 80).trim() || "Transferencia", cents: num(t.cents),
         date: /^\d{4}-\d{2}-\d{2}$/.test(t.date || "") ? t.date : todayIso() }))
-      .filter((t) => t.cents !== null && t.cents > 0 && t.fromAccountId !== t.toAccountId &&
-        accIds.has(t.fromAccountId) && accIds.has(t.toAccountId));
+      .filter((t) => t.cents !== null && t.cents > 0 && t.fromAccountId !== t.toAccountId);
   }
   if (Array.isArray(p.budgets)) s.budgets = p.budgets.filter((b) => b && typeof b === "object")
     .map((b) => ({ id: id(b.id),
@@ -855,6 +855,7 @@ function renderDetail() {
   $("periodLabel").textContent = periodLabel(detailPeriod, range);
   const f = { type:$("detailType").value, categoryId:$("detailCategory").value, accountId:$("detailAccount").value };
   const ops = detailOps(range, f);
+  lastDetailOps = ops;
   const t = filterTotals(ops.map((o)=>({kind:o.kind,cents:o.cents})));
   $("detailSummary").innerHTML =
     `Ingresos <span class="income">${fmt(t.income)}</span> · Gastos <span class="expense">${fmt(t.expense)}</span>` +
@@ -883,6 +884,26 @@ function renderDetail() {
     </button>`;
   });
   $("detailList").innerHTML = html;
+}
+/* Exportación CSV del historial detallado visible (Fase 2, Módulo 7):
+   separador ; y decimal con coma para Excel en español, BOM UTF-8.
+   Solo lectura: genera el archivo en el navegador, no envía nada. */
+let lastDetailOps = [];
+function csvCell(v) { return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }
+function csvEuros(cents) { return (cents / 100).toFixed(2).replace(".", ","); }
+function buildHistoryCsv(ops) {
+  const head = ["Fecha", "Tipo", "Concepto", "Categoría", "Cuenta", "Cuenta destino", "Importe (EUR)", "Saldo después (EUR)"];
+  const rows = [...ops].reverse().map((op) => [ /* cronológico ascendente en el archivo */
+    op.date,
+    op.kind === "ingreso" ? "Ingreso" : op.kind === "gasto" ? "Gasto" : "Transferencia",
+    op.concept,
+    op.kind === "transferencia" ? "" : categoryName(op.categoryId),
+    op.kind === "transferencia" ? accountName(op.fromAccountId) : accountName(op.accountId),
+    op.kind === "transferencia" ? accountName(op.toAccountId) : "",
+    csvEuros(op.kind === "gasto" ? -op.cents : op.cents),
+    csvEuros(op.balanceAfter),
+  ].map(csvCell).join(";"));
+  return "\uFEFF" + [head.map(csvCell).join(";"), ...rows].join("\r\n") + "\r\n";
 }
 function fillDetailSelects() {
   const cat=$("detailCategory"), curCat=cat.value;
@@ -923,6 +944,15 @@ $("detailList").addEventListener("click",(e)=>{
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
 });
 $("detailClose").addEventListener("click",()=>{ const d=$("detailDialog"); if(d.close) d.close(); else d.removeAttribute("open"); });
+$("detailCsvBtn").addEventListener("click", () => {
+  if (!lastDetailOps.length) { toast("No hay operaciones en este periodo para exportar"); return; }
+  const blob = new Blob([buildHistoryCsv(lastDetailOps)], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = "pereira-finance-historial.csv"; a.click();
+  URL.revokeObjectURL(url);
+  toast("Historial exportado a CSV");
+});
 
 ["filterSearch", "filterType", "filterCategory", "filterAccount", "filterFrom", "filterTo", "filterMin", "filterMax"]
   .forEach((id) => { $(id).addEventListener("input", renderHistory); $(id).addEventListener("change", renderHistory); });
@@ -1038,7 +1068,22 @@ document.addEventListener("click", (e) => {
     });
     return;
   }
-  if (del("data-delete-account", "accounts")) return;
+  const delAccountId = t.getAttribute("data-delete-account");
+  if (delAccountId) {
+    const acc = state.accounts.find((x) => x.id === delAccountId);
+    if (!acc) return;
+    const usedMov = state.movements.filter((m) => m.accountId === delAccountId).length;
+    const usedTr = state.transfers.filter((x) => x.fromAccountId === delAccountId || x.toAccountId === delAccountId).length;
+    if (usedMov || usedTr) {
+      toast("No se puede borrar «" + acc.name + "»: tiene " + usedMov + " movimiento(s) y " + usedTr +
+        " transferencia(s). Edítalos o bórralos primero para no perder registros.");
+      return;
+    }
+    if (!confirm("¿Borrar la cuenta «" + acc.name + "» con saldo " + fmt(acc.cents) + "?")) return;
+    state.accounts = state.accounts.filter((x) => x.id !== delAccountId);
+    saveState(); render(); toast("Cuenta eliminada");
+    return;
+  }
   if (del("data-delete-budget", "budgets")) return;
   if (del("data-delete-payment", "payments")) return;
   if (del("data-delete-debt", "debts")) return;

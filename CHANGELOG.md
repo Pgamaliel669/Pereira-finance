@@ -46,9 +46,25 @@ Commit: `aacaf1e`
   mobile first, PWA instalable y publicación en GitHub Pages.
 - Sin conexión bancaria y sin campos de IBAN, tarjeta o claves.
 
-## Próxima versión
+## v2.0.0 — Fase 2.0: gestión financiera ampliada (EN PREPARACIÓN, no estable)
 
-- **v2.0.0 — Fase 2.0: gestión financiera ampliada** (pendiente de autorización).
+Rama `feature/fase-2`, pendiente de fusión a `main` y publicación con
+autorización de Gamaliel. La versión estable sigue siendo **v1.2.0**.
+
+- Módulo 1: categorías personalizadas de ingresos y gastos, con migración
+  compatible desde v1 y reasignación a «Sin categoría» al eliminar.
+- Módulo 2: transferencias entre cuentas, sin contar como ingreso ni gasto,
+  con reversión exacta de saldos al editar o eliminar.
+- Módulo 3: buscador y filtros combinables del historial, solo vista.
+- Módulo 4: edición y eliminación segura con confirmación detallada y
+  botón DESHACER; anti doble pulsación.
+- Módulo 5: historial financiero detallado por día/semana/mes/año, con
+  saldo resultante reconstruido y detalle por operación.
+- Módulo 6: validación integral de saldos de solo lectura en Revisión.
+- Módulo 7: auditoría final, exportación CSV del historial detallado,
+  protección al borrar cuentas con operaciones y caché PWA v4.
+- Compatibilidad: misma clave de datos, copias v1 y v2 importables, sin
+  conexión bancaria y sin datos personales en el repositorio.
 
 ## Cómo volver a una versión estable
 

@@ -3,7 +3,7 @@
    Cachea solo los archivos propios de la app para funcionar sin conexión.
    Los datos financieros viven en localStorage, nunca en la caché. */
 
-const CACHE_NAME = "pereira-finance-v3";
+const CACHE_NAME = "pereira-finance-v4"; /* v2.0.0: fuerza refresco al fusionar */
 const ASSETS = [
   "./",
   "./index.html",
