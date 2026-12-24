@@ -408,9 +408,9 @@ html[data-theme="dark"] .bottom-nav{box-shadow:0 -4px 18px rgba(0,0,0,.3)}
 
 /* Gráficos SVG de inteligencia: verde azulado / rojo suave de la paleta
    (CSS prevalece sobre el atributo fill que genera app.js) */
-.intel-chart rect[fill="#17a673"]{fill:var(--teal)}
-html[data-theme="dark"] .intel-chart rect[fill="#17a673"]{fill:var(--income)}
-.intel-chart rect[fill="#e5534b"]{fill:var(--soft-red)}
+.intel-chart rect[fill="#247C78"]{fill:var(--teal)}
+html[data-theme="dark"] .intel-chart rect[fill="#247C78"]{fill:var(--income)}
+.intel-chart rect[fill="#D65B5B"]{fill:var(--soft-red)}
 .intel-svg-label{fill:var(--muted);opacity:1}
 
 /* Tablas: cabecera discreta, sin tocar anchos mínimos ni scroll interno */

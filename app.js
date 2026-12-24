@@ -402,26 +402,26 @@ function drawChart() {
   const max = Math.max(...data.flatMap((d) => [d.income, d.expense]), 1);
   const groupW = (W - pad * 2) / data.length;
   const barW = Math.min(34, groupW / 3);
-  ctx.strokeStyle = dark ? "#24352f" : "#dbe4df";
+  ctx.strokeStyle = dark ? "#3A4552" : "#D9E0E6";
   ctx.beginPath(); ctx.moveTo(pad, base); ctx.lineTo(W - pad, base); ctx.stroke();
   ctx.font = "13px system-ui, sans-serif"; ctx.textAlign = "center";
   data.forEach((d, i) => {
     const cx = pad + groupW * i + groupW / 2;
     const ih = (d.income / max) * (base - 30);
     const eh = (d.expense / max) * (base - 30);
-    ctx.fillStyle = "#17a673";
+    ctx.fillStyle = "#247C78";
     ctx.fillRect(cx - barW - 3, base - ih, barW, ih);
-    ctx.fillStyle = "#e5534b";
+    ctx.fillStyle = "#D65B5B";
     ctx.fillRect(cx + 3, base - eh, barW, eh);
-    ctx.fillStyle = dark ? "#9db3ab" : "#5b6f68";
+    ctx.fillStyle = dark ? "#AEB9C4" : "#4E6172";
     const label = new Date(d.key + "-01T00:00:00").toLocaleDateString("es-ES", { month: "short" });
     ctx.fillText(label, cx, base + 20);
   });
   ctx.textAlign = "left";
-  ctx.fillStyle = "#17a673"; ctx.fillRect(pad, 8, 12, 12);
-  ctx.fillStyle = dark ? "#f5f2ea" : "#14201c"; ctx.fillText("Ingresos", pad + 18, 19);
-  ctx.fillStyle = "#e5534b"; ctx.fillRect(pad + 110, 8, 12, 12);
-  ctx.fillStyle = dark ? "#f5f2ea" : "#14201c"; ctx.fillText("Gastos", pad + 128, 19);
+  ctx.fillStyle = "#247C78"; ctx.fillRect(pad, 8, 12, 12);
+  ctx.fillStyle = dark ? "#F3F5F7" : "#142536"; ctx.fillText("Ingresos", pad + 18, 19);
+  ctx.fillStyle = "#D65B5B"; ctx.fillRect(pad + 110, 8, 12, 12);
+  ctx.fillStyle = dark ? "#F3F5F7" : "#142536"; ctx.fillText("Gastos", pad + 128, 19);
 }
 
 /* ---------- Render general ---------- */
@@ -817,13 +817,13 @@ function intelChart(evolution) {
     const cx = groupW * i + groupW / 2;
     const ih = Math.round((m.income / max) * 140), eh = Math.round((m.expense / max) * 140);
     const label = new Date(m.key + "-01T00:00:00").toLocaleDateString("es-ES", { month: "short" });
-    return `<rect x="${cx - barW - 3}" y="${base - ih}" width="${barW}" height="${ih}" fill="#17a673"><title>${escapeHtml(monthLabel(m.key))} ingresos ${fmt(m.income)}</title></rect>
-      <rect x="${cx + 3}" y="${base - eh}" width="${barW}" height="${eh}" fill="#e5534b"><title>${escapeHtml(monthLabel(m.key))} gastos ${fmt(m.expense)}</title></rect>
+    return `<rect x="${cx - barW - 3}" y="${base - ih}" width="${barW}" height="${ih}" fill="#247C78"><title>${escapeHtml(monthLabel(m.key))} ingresos ${fmt(m.income)}</title></rect>
+      <rect x="${cx + 3}" y="${base - eh}" width="${barW}" height="${eh}" fill="#D65B5B"><title>${escapeHtml(monthLabel(m.key))} gastos ${fmt(m.expense)}</title></rect>
       <text x="${cx}" y="${base + 22}" text-anchor="middle" class="intel-svg-label">${escapeHtml(label)}</text>`;
   }).join("");
   return `<svg class="intel-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolución de ingresos y gastos de los últimos 6 meses">
-    <rect x="8" y="6" width="12" height="12" fill="#17a673"></rect><text x="26" y="17" class="intel-svg-label">Ingresos</text>
-    <rect x="118" y="6" width="12" height="12" fill="#e5534b"></rect><text x="136" y="17" class="intel-svg-label">Gastos</text>
+    <rect x="8" y="6" width="12" height="12" fill="#247C78"></rect><text x="26" y="17" class="intel-svg-label">Ingresos</text>
+    <rect x="118" y="6" width="12" height="12" fill="#D65B5B"></rect><text x="136" y="17" class="intel-svg-label">Gastos</text>
     <line x1="8" y1="${base}" x2="${W - 8}" y2="${base}" stroke="currentColor" opacity=".35"/>${bars}</svg>`;
 }
 function renderIntelligence() {
