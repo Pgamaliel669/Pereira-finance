@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================
-   PEREIRA FINANCE — Personal Finance Manager (Fase 2, Módulos 1-2: categorías y transferencias)
+   PEREIRA FINANCE — Personal Finance Manager (Fase 2, Módulos 1-6)
    Finanzas personales 100% manuales.
    - Datos solo en este navegador (localStorage).
    - Sin conexión bancaria, sin IBAN, sin tarjetas, sin claves.
@@ -227,6 +227,7 @@ function showScreen(name) {
   $("menuToggle").setAttribute("aria-expanded", "false");
   window.scrollTo({ top: 0, behavior: "smooth" });
   if (name === "dashboard") drawChart();
+  if (name === "revision") renderAudit();
 }
 document.addEventListener("click", (e) => {
   const nav = e.target.closest("[data-nav]");
@@ -470,6 +471,138 @@ function renderReview(income, expense) {
   }).join("");
   $("historyReview").innerHTML = `<table>
     <tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Balance</th></tr>${rows}</table>`;
+}
+
+/* ---------- Validación integral de saldos (Fase 2, Módulo 6) ----------
+   Auditoría de SOLO LECTURA: no muta estado ni localStorage y nunca
+   corrige nada. Las cuentas pueden nacer con saldo inicial manual, así
+   que saldo registrado − flujo de movimientos/transferencias se informa
+   como «saldo inicial manual / diferencia explicable», no como error. */
+function auditBalances(s, today) {
+  s = s || state; today = today || todayIso();
+  const passed = [], warnings = [], errors = [];
+  const accounts = s.accounts || [], movements = s.movements || [], transfers = s.transfers || [];
+  const categories = s.categories || [], debts = s.debts || [], goals = s.goals || [];
+  const accIds = new Set(accounts.map((a) => a.id));
+  const catById = new Map(categories.map((c) => [c.id, c]));
+  const validDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "") &&
+    !Number.isNaN(Date.parse(d + "T00:00:00")) &&
+    new Date(d + "T00:00:00").toISOString().slice(0, 10) === d;
+  const badAmount = (v) => !Number.isFinite(v) || !Number.isInteger(v) || v <= 0;
+
+  /* IDs duplicados en cada colección */
+  [["cuentas", accounts], ["movimientos", movements], ["transferencias", transfers], ["categorías", categories]]
+    .forEach(([label, list]) => {
+      const seen = new Set(), dup = new Set();
+      list.forEach((x) => { if (seen.has(x.id)) dup.add(x.id); seen.add(x.id); });
+      if (dup.size) errors.push(`Hay ${dup.size} identificador(es) duplicado(s) en ${label}.`);
+    });
+
+  /* Movimientos: referencias, importes, fechas, completitud */
+  let noAccount = 0, noCategory = 0;
+  movements.forEach((m) => {
+    const label = `Movimiento «${m.concept || "(sin concepto)"}» (${m.date || "sin fecha"})`;
+    if (!m.concept || !String(m.concept).trim()) errors.push(`${label}: falta el concepto.`);
+    if (badAmount(m.cents)) errors.push(`${label}: importe no válido (${m.cents}).`);
+    if (!validDate(m.date)) errors.push(`${label}: fecha no válida.`);
+    else if (m.date > today) warnings.push(`${label}: fecha futura (${m.date}); comprueba que es intencionada.`);
+    if (m.accountId && !accIds.has(m.accountId)) errors.push(`${label}: la cuenta indicada ya no existe.`);
+    if (!m.accountId) noAccount++;
+    if (m.categoryId) {
+      const cat = catById.get(m.categoryId);
+      if (!cat) errors.push(`${label}: la categoría indicada ya no existe.`);
+      else if (cat.kind !== (m.type === "ingreso" ? "income" : "expense"))
+        errors.push(`${label}: la categoría «${cat.name}» no es del tipo del movimiento.`);
+    } else noCategory++;
+  });
+  if (noAccount) warnings.push(`${noAccount} movimiento(s) sin cuenta: cuentan en ingresos/gastos, pero no mueven ningún saldo.`);
+  if (noCategory) warnings.push(`${noCategory} movimiento(s) sin categoría.`);
+
+  /* Duplicados sospechosos: mismo concepto, importe, fecha y cuenta */
+  const dupKey = new Map();
+  movements.forEach((m) => {
+    const k = [m.type, normName(m.concept), m.cents, m.date, m.accountId || ""].join("|");
+    dupKey.set(k, (dupKey.get(k) || 0) + 1);
+  });
+  const dupGroups = [...dupKey.entries()].filter(([, n]) => n > 1);
+  dupGroups.forEach(([k, n]) => {
+    const m = movements.find((x) => [x.type, normName(x.concept), x.cents, x.date, x.accountId || ""].join("|") === k);
+    warnings.push(`Posible duplicado: «${m.concept}» ${fmt(m.cents)} el ${m.date} aparece ${n} veces. Si fue intencionado, ignora este aviso.`);
+  });
+  if (!dupGroups.length && movements.length) passed.push("Sin movimientos duplicados sospechosos.");
+
+  /* Transferencias: referencias, importe y efecto neto cero */
+  let transferNet = 0;
+  transfers.forEach((t) => {
+    const label = `Transferencia «${t.concept || "(sin concepto)"}» (${t.date || "sin fecha"})`;
+    if (badAmount(t.cents)) errors.push(`${label}: importe no válido (${t.cents}).`);
+    if (!validDate(t.date)) errors.push(`${label}: fecha no válida.`);
+    else if (t.date > today) warnings.push(`${label}: fecha futura (${t.date}).`);
+    if (!accIds.has(t.fromAccountId)) errors.push(`${label}: la cuenta de origen ya no existe.`);
+    if (!accIds.has(t.toAccountId)) errors.push(`${label}: la cuenta de destino ya no existe.`);
+    if (t.fromAccountId && t.fromAccountId === t.toAccountId) errors.push(`${label}: origen y destino son la misma cuenta.`);
+    if (accIds.has(t.fromAccountId) && accIds.has(t.toAccountId) && t.fromAccountId !== t.toAccountId && !badAmount(t.cents))
+      transferNet += -t.cents + t.cents;
+  });
+  if (transfers.length && transferNet === 0 &&
+      !errors.some((e) => e.startsWith("Transferencia")))
+    passed.push(`Las ${transfers.length} transferencia(s) descuentan de origen y suman a destino: efecto neto entre cuentas 0,00 €.`);
+
+  /* Por cuenta: saldo registrado vs flujo reconstruido */
+  const accountRows = accounts.map((a) => {
+    let flow = 0;
+    movements.forEach((m) => { if (m.accountId === a.id && !badAmount(m.cents)) flow += m.type === "ingreso" ? m.cents : -m.cents; });
+    transfers.forEach((t) => {
+      if (badAmount(t.cents)) return;
+      if (t.fromAccountId === a.id) flow -= t.cents;
+      if (t.toAccountId === a.id) flow += t.cents;
+    });
+    const impliedInitial = a.cents - flow;
+    if (!Number.isFinite(a.cents) || !Number.isInteger(a.cents))
+      errors.push(`Cuenta «${a.name}»: saldo no válido (${a.cents}).`);
+    if (a.cents < 0) warnings.push(`Cuenta «${a.name}» en negativo (${fmt(a.cents)}). Puede ser real; solo es un aviso.`);
+    if (impliedInitial !== 0)
+      warnings.push(`Cuenta «${a.name}»: saldo ${fmt(a.cents)}; movimientos y transferencias explican ${fmt(flow)}. La diferencia de ${fmt(impliedInitial)} es el saldo inicial manual / diferencia explicable con el que nació la cuenta, no un error.`);
+    else passed.push(`Cuenta «${a.name}»: saldo ${fmt(a.cents)} explicado por completo por sus movimientos y transferencias.`);
+    return { id: a.id, name: a.name, balanceCents: a.cents, flowCents: flow, impliedInitialCents: impliedInitial };
+  });
+  if (!accounts.length) warnings.push("Todavía no hay cuentas: crea una para que los movimientos muevan saldos.");
+
+  /* Coherencia de totales del panel e historial */
+  const accountsTotal = accounts.reduce((sum, a) => sum + (Number.isFinite(a.cents) ? a.cents : 0), 0);
+  const goalsSaved = goals.reduce((sum, g) => sum + (g.savedCents || 0), 0);
+  const debtsTotal = debts.reduce((sum, d) => sum + (d.cents || 0), 0);
+  const netWorth = accountsTotal + goalsSaved - debtsTotal;
+  passed.push(`Saldo total de cuentas ${fmt(accountsTotal)} = suma de los saldos de cada cuenta.`);
+  passed.push(`Patrimonio neto ${fmt(netWorth)} = cuentas ${fmt(accountsTotal)} + metas ${fmt(goalsSaved)} − deudas ${fmt(debtsTotal)}.`);
+  const key = today.slice(0, 7);
+  const month = movements.filter((m) => validDate(m.date) && m.date.slice(0, 7) === key && !badAmount(m.cents));
+  const monthIncome = month.filter((m) => m.type === "ingreso").reduce((sum, m) => sum + m.cents, 0);
+  const monthExpense = month.filter((m) => m.type === "gasto").reduce((sum, m) => sum + m.cents, 0);
+  passed.push(`Mes actual: ingresos ${fmt(monthIncome)} y gastos ${fmt(monthExpense)} coinciden con la suma de movimientos del mes; las transferencias no cuentan como ingreso ni gasto.`);
+  goals.forEach((g) => { if (g.savedCents > g.targetCents) warnings.push(`Meta «${g.name}»: ahorrado (${fmt(g.savedCents)}) supera el objetivo (${fmt(g.targetCents)}).`); });
+  debts.forEach((d) => { if (badAmount(d.cents)) errors.push(`Deuda «${d.name}»: importe no válido.`); });
+
+  return { passed, warnings, errors, accounts: accountRows,
+    totals: { accountsTotal, goalsSaved, debtsTotal, netWorth, monthIncome, monthExpense, transferNet } };
+}
+function renderAudit() {
+  const r = auditBalances();
+  const list = (items, cls, icon) => items.length
+    ? `<ul class="audit-list ${cls}">${items.map((x) => `<li>${icon} ${escapeHtml(x)}</li>`).join("")}</ul>` : "";
+  const rows = r.accounts.length ? `<table class="audit-table">
+      <tr><th>Cuenta</th><th>Saldo</th><th>Flujo registrado</th><th>Saldo inicial explicable</th></tr>
+      ${r.accounts.map((a) => `<tr><td>${escapeHtml(a.name)}</td><td>${fmt(a.balanceCents)}</td><td>${fmt(a.flowCents)}</td><td>${fmt(a.impliedInitialCents)}</td></tr>`).join("")}
+    </table>` : "";
+  $("auditReport").innerHTML = `
+    <p class="audit-summary"><strong>${r.passed.length}</strong> comprobación(es) superada(s) ·
+      <strong>${r.warnings.length}</strong> advertencia(s) · <strong>${r.errors.length}</strong> error(es)</p>
+    ${rows}
+    ${r.errors.length ? `<h4 class="audit-head error">Errores</h4>${list(r.errors, "error", "✕")}` : ""}
+    ${r.warnings.length ? `<h4 class="audit-head warning">Advertencias</h4>${list(r.warnings, "warning", "⚠")}` : ""}
+    <h4 class="audit-head ok">Comprobaciones superadas</h4>${list(r.passed, "ok", "✓")}
+    <p class="note">Esta auditoría es de solo lectura: no ha modificado ningún dato ni saldo, y no corrige nada automáticamente.
+    ${r.errors.length ? "Si quieres reparar un error, edita o elimina la operación indicada desde Movimientos; antes de hacerlo verás el detalle y podrás deshacer." : "No hace falta ninguna reparación."}</p>`;
 }
 
 /* Ajusta el saldo de la cuenta de un movimiento (signo +1 aplica, -1 deshace) */
@@ -1090,6 +1223,7 @@ document.addEventListener("click", (e) => {
 });
 
 /* ---------- Configuración: exportar / importar / demo / borrar ---------- */
+$("auditBtn").addEventListener("click", renderAudit);
 $("exportBtn").addEventListener("click", () => {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);

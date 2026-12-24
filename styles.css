@@ -215,3 +215,13 @@ button[disabled]{opacity:.55;pointer-events:none}
 .day-head{margin:16px 0 6px;color:var(--gold,#c5a46d);text-transform:capitalize;font-size:.95rem}
 .detail-item{width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--border,rgba(128,128,128,.25));cursor:pointer;min-height:56px;color:inherit;font:inherit}
 .detail-item small{display:block;opacity:.75}
+
+/* Fase 2 Módulo 6: validación integral de saldos */
+.audit-btn{min-height:48px;width:100%;margin:.4rem 0}
+.audit-summary{line-height:1.6;overflow-wrap:anywhere}
+.audit-table{display:block;overflow-x:auto;max-width:100%}
+.audit-table th,.audit-table td{white-space:nowrap;padding:.35rem .5rem;text-align:right}
+.audit-table th:first-child,.audit-table td:first-child{text-align:left;white-space:normal}
+.audit-head{margin:.9rem 0 .3rem}
+.audit-head.ok{color:#17a673}.audit-head.warning{color:var(--gold,#c5a46d)}.audit-head.error{color:#e5534b}
+.audit-list{margin:.2rem 0;padding-left:1.1rem;display:grid;gap:.35rem;line-height:1.45;overflow-wrap:anywhere}
