@@ -255,3 +255,12 @@ table{max-width:100%}
 .audit-table td:last-child{white-space:normal;overflow-wrap:anywhere}
 .intel-row strong{text-align:right}
 .note,.audit-summary,.audit-list li{overflow-wrap:anywhere}
+
+/* Fase 3.1 corrección Android: tabla de validación legible en móvil.
+   La tabla hace scroll horizontal DENTRO de sí misma; ninguna columna
+   se comprime a una letra por línea ni la página se desplaza de lado. */
+.audit-table{display:block;width:100%;max-width:100%;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+.audit-table th,.audit-table td{white-space:nowrap;overflow-wrap:normal;word-break:normal;min-width:104px}
+.audit-table th:first-child,.audit-table td:first-child{min-width:124px;white-space:normal;overflow-wrap:break-word}
+.audit-table td:last-child{min-width:150px;white-space:normal;overflow-wrap:break-word}
+#intelligencePanel,#auditReport{overflow-wrap:break-word}

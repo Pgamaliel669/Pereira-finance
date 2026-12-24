@@ -61,7 +61,7 @@ function sanitizeState(p) {
       concept: str(m.concept, 80),
       categoryId: resolveCat(str(m.categoryId, 60), str(m.category, 40), m.type === "ingreso" ? "income" : "expense"),
       accountId: str(m.accountId, 60), cents: num(m.cents),
-      date: /^\d{4}-\d{2}-\d{2}$/.test(m.date || "") ? m.date : todayIso() }))
+      date: isValidIsoDate(m.date) ? m.date : todayIso() }))
     .filter((m) => m.cents !== null && m.cents > 0 && m.concept);
   /* Transferencias (Fase 2, Módulo 2): copias anteriores no las traen -> [] */
   if (Array.isArray(p.transfers)) {
@@ -70,7 +70,7 @@ function sanitizeState(p) {
     s.transfers = p.transfers.filter((t) => t && typeof t === "object")
       .map((t) => ({ id: id(t.id), fromAccountId: str(t.fromAccountId, 60), toAccountId: str(t.toAccountId, 60),
         concept: str(t.concept, 80).trim() || "Transferencia", cents: num(t.cents),
-        date: /^\d{4}-\d{2}-\d{2}$/.test(t.date || "") ? t.date : todayIso() }))
+        date: isValidIsoDate(t.date) ? t.date : todayIso() }))
       .filter((t) => t.cents !== null && t.cents > 0 && t.fromAccountId !== t.toAccountId);
   }
   if (Array.isArray(p.budgets)) s.budgets = p.budgets.filter((b) => b && typeof b === "object")
@@ -176,6 +176,15 @@ function beginSubmit(form) {
 function todayIso() {
   const d = new Date();
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+/* Fecha ISO válida por componentes locales, sin pasar por UTC:
+   convertir la medianoche local a ISO (UTC) en zonas positivas como
+   Madrid cae en el día anterior y rechazaba fechas válidas. */
+function isValidIsoDate(d) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d || "")) return false;
+  const [y, m, day] = d.split("-").map(Number);
+  const dt = new Date(y, m - 1, day);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === day;
 }
 function monthKey(iso) { return iso.slice(0, 7); }
 function currentMonthKey() { return todayIso().slice(0, 7); }
@@ -744,9 +753,7 @@ function auditBalances(s, today) {
   const categories = s.categories || [], debts = s.debts || [], goals = s.goals || [];
   const accIds = new Set(accounts.map((a) => a.id));
   const catById = new Map(categories.map((c) => [c.id, c]));
-  const validDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "") &&
-    !Number.isNaN(Date.parse(d + "T00:00:00")) &&
-    new Date(d + "T00:00:00").toISOString().slice(0, 10) === d;
+  const validDate = isValidIsoDate;
   const badAmount = (v) => !Number.isFinite(v) || !Number.isInteger(v) || v <= 0;
 
   /* IDs duplicados en cada colección */
