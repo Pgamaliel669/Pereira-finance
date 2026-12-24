@@ -154,6 +154,42 @@
     </article>
     <article class="card panel">
       <h3>Historial</h3>
+      <label class="filter-search">Buscar por concepto
+        <input id="filterSearch" type="search" placeholder="Ej.: nómina, alquiler, compra…" autocomplete="off">
+      </label>
+      <details class="filters" id="filtersPanel">
+        <summary>Filtros</summary>
+        <div class="filters-grid">
+          <label>Tipo
+            <select id="filterType">
+              <option value="">Todos</option>
+              <option value="ingreso">Ingresos</option>
+              <option value="gasto">Gastos</option>
+              <option value="transferencia">Transferencias</option>
+            </select>
+          </label>
+          <label>Categoría
+            <select id="filterCategory"><option value="__all">Todas</option></select>
+          </label>
+          <label>Cuenta
+            <select id="filterAccount"><option value="__all">Todas</option></select>
+          </label>
+          <label>Desde
+            <input id="filterFrom" type="date">
+          </label>
+          <label>Hasta
+            <input id="filterTo" type="date">
+          </label>
+          <label>Importe mínimo (€)
+            <input id="filterMin" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0,00">
+          </label>
+          <label>Importe máximo (€)
+            <input id="filterMax" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Sin límite">
+          </label>
+        </div>
+        <button class="btn ghost" type="button" id="filterClear">Limpiar filtros</button>
+      </details>
+      <div id="filterSummary" class="filter-summary" aria-live="polite"></div>
       <div id="movementList" class="list"></div>
     </article>
   </section>

@@ -298,10 +298,9 @@ function render() {
     : emptyMsg("Todavía no hay movimientos. Añade el primero en Movimientos.");
   $("upcomingPayments").innerHTML = upcomingPaymentsHtml(3);
 
-  /* Movimientos */
-  const all = historyItems(true);
-  $("movementList").innerHTML = all.length ? all.map((x) => x.html).join("")
-    : emptyMsg("Sin movimientos. Registra tu primer ingreso o gasto arriba.");
+  /* Movimientos: historial con buscador y filtros (solo vista) */
+  fillFilterSelects();
+  renderHistory();
 
   /* Selector de cuenta del formulario */
   const sel = $("movementAccount");
@@ -457,11 +456,91 @@ function transferItem(t, withActions) {
 /* Historial unificado: movimientos + transferencias por fecha */
 function historyItems(withActions) {
   const items = [
-    ...state.movements.map((m) => ({ date: m.date, html: movementItem(m, withActions) })),
-    ...state.transfers.map((t) => ({ date: t.date, html: transferItem(t, withActions) })),
+    ...state.movements.map((m) => ({ kind: m.type, date: m.date, cents: m.cents, concept: m.concept,
+      categoryId: m.categoryId || "", accountIds: m.accountId ? [m.accountId] : [], html: movementItem(m, withActions) })),
+    ...state.transfers.map((t) => ({ kind: "transferencia", date: t.date, cents: t.cents, concept: t.concept,
+      categoryId: null, accountIds: [t.fromAccountId, t.toAccountId], html: transferItem(t, withActions) })),
   ].sort((a, b) => b.date.localeCompare(a.date));
   return items;
 }
+
+/* ---------- Buscador y filtros (Fase 2, Módulo 3) ----------
+   Solo vista: nunca modifican estado ni saldos, no se guardan. */
+function normalizeText(s) {
+  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+function applyFilters(items, f) {
+  const q = normalizeText(f.search).trim();
+  return items.filter((x) => {
+    if (q && !normalizeText(x.concept).includes(q)) return false;
+    if (f.type && x.kind !== f.type) return false;
+    if (f.categoryId !== "__all" && x.categoryId !== f.categoryId) return false;
+    if (f.accountId === "" && x.accountIds.length !== 0) return false;
+    if (f.accountId !== "__all" && f.accountId !== "" && !x.accountIds.includes(f.accountId)) return false;
+    if (f.from && x.date < f.from) return false;
+    if (f.to && x.date > f.to) return false;
+    if (f.minCents !== null && x.cents < f.minCents) return false;
+    if (f.maxCents !== null && x.cents > f.maxCents) return false;
+    return true;
+  });
+}
+function filterTotals(items) {
+  const t = { count: items.length, income: 0, expense: 0, transfers: 0, transferCents: 0 };
+  items.forEach((x) => {
+    if (x.kind === "ingreso") t.income += x.cents;
+    else if (x.kind === "gasto") t.expense += x.cents;
+    else { t.transfers += 1; t.transferCents += x.cents; }
+  });
+  t.net = t.income - t.expense;
+  return t;
+}
+function currentFilters() {
+  const min = $("filterMin").value, max = $("filterMax").value;
+  return {
+    search: $("filterSearch").value, type: $("filterType").value,
+    categoryId: $("filterCategory").value, accountId: $("filterAccount").value,
+    from: $("filterFrom").value, to: $("filterTo").value,
+    minCents: min === "" ? null : toCents(min),
+    maxCents: max === "" ? null : toCents(max),
+  };
+}
+function filtersActive(f) {
+  return !!(f.search.trim() || f.type || f.categoryId !== "__all" || f.accountId !== "__all" ||
+    f.from || f.to || f.minCents !== null || f.maxCents !== null);
+}
+function renderHistory() {
+  const all = historyItems(true);
+  const f = currentFilters();
+  const shown = applyFilters(all, f);
+  const t = filterTotals(shown);
+  $("filterSummary").innerHTML = all.length === 0 ? "" :
+    `<strong>${t.count}</strong> de ${all.length} · Ingresos <span class="income">${fmt(t.income)}</span>` +
+    ` · Gastos <span class="expense">${fmt(t.expense)}</span> · Neto <strong>${fmt(t.net)}</strong>` +
+    (t.transfers ? ` · Transferencias ${t.transfers} (${fmt(t.transferCents)})` : "");
+  $("movementList").innerHTML = shown.length ? shown.map((x) => x.html).join("")
+    : all.length === 0 ? emptyMsg("Sin movimientos. Registra tu primer ingreso o gasto arriba.")
+    : emptyMsg("Ningún movimiento coincide con la búsqueda o los filtros. Prueba a limpiarlos.");
+}
+function fillFilterSelects() {
+  const cat = $("filterCategory"), curCat = cat.value;
+  cat.innerHTML = '<option value="__all">Todas</option><option value="">Sin categoría</option>' +
+    state.categories.map((c) => `<option value="${c.id}">${escapeHtml(c.name)} (${c.kind === "income" ? "ingreso" : "gasto"})</option>`).join("");
+  if ([...cat.options].some((o) => o.value === curCat)) cat.value = curCat;
+  const acc = $("filterAccount"), curAcc = acc.value;
+  acc.innerHTML = '<option value="__all">Todas</option><option value="">Sin cuenta</option>' +
+    state.accounts.map((a) => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join("");
+  if ([...acc.options].some((o) => o.value === curAcc)) acc.value = curAcc;
+}
+
+["filterSearch", "filterType", "filterCategory", "filterAccount", "filterFrom", "filterTo", "filterMin", "filterMax"]
+  .forEach((id) => { $(id).addEventListener("input", renderHistory); $(id).addEventListener("change", renderHistory); });
+$("filterClear").addEventListener("click", () => {
+  $("filterSearch").value = ""; $("filterType").value = "";
+  $("filterCategory").value = "__all"; $("filterAccount").value = "__all";
+  $("filterFrom").value = ""; $("filterTo").value = "";
+  $("filterMin").value = ""; $("filterMax").value = "";
+  renderHistory();
+});
 
 /* ---------- Formularios (crear / editar / borrar) ---------- */
 $("movementForm").addEventListener("submit", (e) => {
