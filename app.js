@@ -354,6 +354,8 @@ function render() {
   /* Movimientos: historial con buscador y filtros (solo vista) */
   fillFilterSelects();
   renderHistory();
+  fillDetailSelects();
+  renderDetail();
 
   /* Selector de cuenta del formulario */
   const sel = $("movementAccount");
@@ -619,6 +621,175 @@ function fillFilterSelects() {
     state.accounts.map((a) => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join("");
   if ([...acc.options].some((o) => o.value === curAcc)) acc.value = curAcc;
 }
+
+
+/* ---------- Historial detallado (Fase 2, Módulo 5) ----------
+   Solo consulta: nunca modifica estado ni saldos. */
+let detailPeriod = "mes";
+let detailAnchor = null; /* fecha ISO dentro del periodo; null = hoy */
+function isoToDate(iso) { const [y,m,d]=iso.split("-").map(Number); return new Date(y,m-1,d); }
+function dateToIso(dt) {
+  const p=(n)=>String(n).padStart(2,"0");
+  return dt.getFullYear()+"-"+p(dt.getMonth()+1)+"-"+p(dt.getDate());
+}
+function periodRange(kind, anchorIso) {
+  const a = isoToDate(anchorIso);
+  if (kind === "dia") return { from: anchorIso, to: anchorIso };
+  if (kind === "semana") {
+    const dow = (a.getDay() + 6) % 7; /* lunes = 0 */
+    const mon = new Date(a); mon.setDate(a.getDate() - dow);
+    const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+    return { from: dateToIso(mon), to: dateToIso(sun) };
+  }
+  if (kind === "ano") return { from: a.getFullYear()+"-01-01", to: a.getFullYear()+"-12-31" };
+  const first = new Date(a.getFullYear(), a.getMonth(), 1);
+  const last = new Date(a.getFullYear(), a.getMonth() + 1, 0);
+  return { from: dateToIso(first), to: dateToIso(last) };
+}
+function shiftAnchor(kind, anchorIso, dir) {
+  const a = isoToDate(anchorIso);
+  if (kind === "dia") a.setDate(a.getDate() + dir);
+  else if (kind === "semana") a.setDate(a.getDate() + 7 * dir);
+  else if (kind === "ano") a.setFullYear(a.getFullYear() + dir);
+  else a.setMonth(a.getMonth() + dir);
+  return dateToIso(a);
+}
+function periodLabel(kind, range) {
+  const f = (iso, opts) => isoToDate(iso).toLocaleDateString("es-ES", opts);
+  if (kind === "dia") return f(range.from, { weekday:"long", day:"numeric", month:"long", year:"numeric" });
+  if (kind === "semana") return f(range.from,{day:"numeric",month:"short"}) + " – " + f(range.to,{day:"numeric",month:"short",year:"numeric"});
+  if (kind === "ano") return range.from.slice(0,4);
+  return f(range.from, { month:"long", year:"numeric" });
+}
+/* Efecto de una operación sobre una cuenta (o sobre el total si accountId="__all") */
+function opEffect(op, accountId) {
+  if (op.kind === "transferencia") {
+    if (accountId === "__all") return 0;
+    let e = 0;
+    if (op.fromAccountId === accountId) e -= op.cents;
+    if (op.toAccountId === accountId) e += op.cents;
+    return e;
+  }
+  if (accountId !== "__all" && op.accountId !== accountId) return 0;
+  if (accountId === "__all" && !op.accountId) return 0;
+  return op.kind === "ingreso" ? op.cents : -op.cents;
+}
+function allOps() {
+  return [
+    ...state.movements.map((m,i)=>({ id:m.id, kind:m.type, date:m.date, cents:m.cents, concept:m.concept,
+      categoryId:m.categoryId||"", accountId:m.accountId||"", seq:i })),
+    ...state.transfers.map((t,i)=>({ id:t.id, kind:"transferencia", date:t.date, cents:t.cents, concept:t.concept,
+      categoryId:null, accountId:"", fromAccountId:t.fromAccountId, toAccountId:t.toAccountId, seq:100000+i })),
+  ].sort((a,b)=> a.date.localeCompare(b.date) || a.seq-b.seq);
+}
+/* Saldo tras cada operación, reconstruido desde el saldo actual hacia atrás */
+function withRunningBalance(opsAsc, accountId, currentCents) {
+  let bal = currentCents;
+  const out = new Array(opsAsc.length);
+  for (let i = opsAsc.length - 1; i >= 0; i--) {
+    out[i] = { ...opsAsc[i], balanceAfter: bal };
+    bal -= opEffect(opsAsc[i], accountId);
+  }
+  return out;
+}
+function detailOps(range, f) {
+  const accountId = f.accountId;
+  const current = accountId === "__all"
+    ? state.accounts.reduce((s,a)=>s+a.cents,0)
+    : (state.accounts.find((a)=>a.id===accountId)||{cents:0}).cents;
+  const withBal = withRunningBalance(allOps(), accountId, current);
+  return withBal.filter((op) => {
+    if (op.date < range.from || op.date > range.to) return false;
+    if (f.type && op.kind !== f.type) return false;
+    if (f.categoryId !== "__all" && op.categoryId !== f.categoryId) return false;
+    if (accountId !== "__all" && opEffect(op, accountId) === 0 &&
+        !(op.kind!=="transferencia" && op.accountId===accountId)) return false;
+    return true;
+  }).reverse(); /* más reciente primero */
+}
+function dayLabel(iso) {
+  const today = todayIso();
+  const y = isoToDate(today); y.setDate(y.getDate()-1);
+  if (iso === today) return "Hoy";
+  if (iso === dateToIso(y)) return "Ayer";
+  return isoToDate(iso).toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+}
+function renderDetail() {
+  if (!detailAnchor) detailAnchor = todayIso();
+  const range = periodRange(detailPeriod, detailAnchor);
+  document.querySelectorAll("[data-period]").forEach((b)=>
+    b.classList.toggle("active-period", b.dataset.period === detailPeriod));
+  $("periodLabel").textContent = periodLabel(detailPeriod, range);
+  const f = { type:$("detailType").value, categoryId:$("detailCategory").value, accountId:$("detailAccount").value };
+  const ops = detailOps(range, f);
+  const t = filterTotals(ops.map((o)=>({kind:o.kind,cents:o.cents})));
+  $("detailSummary").innerHTML =
+    `Ingresos <span class="income">${fmt(t.income)}</span> · Gastos <span class="expense">${fmt(t.expense)}</span>` +
+    ` · Balance <strong>${fmt(t.net)}</strong>` +
+    (t.transfers ? ` · Transferencias ${t.transfers} (${fmt(t.transferCents)})` : "");
+  $("detailBalanceNote").textContent = state.accounts.length
+    ? "El saldo tras cada operación se reconstruye desde tu saldo actual hacia atrás; si una cuenta empezó con un saldo manual, ese punto de partida es el que tú escribiste."
+    : "Sin cuentas no hay saldo que reconstruir: crea una en Cuentas.";
+  if (!ops.length) {
+    $("detailList").innerHTML = emptyMsg("Sin operaciones en este periodo con estos filtros.");
+    return;
+  }
+  let html = "", lastDay = "";
+  ops.forEach((op) => {
+    if (op.date !== lastDay) { lastDay = op.date; html += `<h4 class="day-head">${escapeHtml(dayLabel(op.date))}</h4>`; }
+    const sign = op.kind==="ingreso" ? "+" : op.kind==="gasto" ? "−" : "";
+    const cls = op.kind==="ingreso" ? "income" : op.kind==="gasto" ? "expense" : "transfer";
+    const sub = op.kind==="transferencia"
+      ? `Transferencia ${escapeHtml(accountName(op.fromAccountId))} → ${escapeHtml(accountName(op.toAccountId))}`
+      : `${escapeHtml(categoryName(op.categoryId))} · ${escapeHtml(accountName(op.accountId))}`;
+    html += `<button class="item detail-item" type="button" data-detail="${op.kind}:${op.id}">
+      <span><strong>${op.kind==="transferencia" ? '<span class="transfer-icon" aria-hidden="true">⇄</span> ' : ""}${escapeHtml(op.concept)}</strong>
+      <small>${sub}</small>
+      <small>Saldo después: ${fmt(op.balanceAfter)}</small></span>
+      <span class="amount ${cls}">${sign}${fmt(op.cents)}</span>
+    </button>`;
+  });
+  $("detailList").innerHTML = html;
+}
+function fillDetailSelects() {
+  const cat=$("detailCategory"), curCat=cat.value;
+  cat.innerHTML='<option value="__all">Todas</option><option value="">Sin categoría</option>'+
+    state.categories.map((c)=>`<option value="${c.id}">${escapeHtml(c.name)} (${c.kind==="income"?"ingreso":"gasto"})</option>`).join("");
+  if ([...cat.options].some((o)=>o.value===curCat)) cat.value=curCat;
+  const acc=$("detailAccount"), curAcc=acc.value;
+  acc.innerHTML='<option value="__all">Todas (saldo total)</option>'+
+    state.accounts.map((a)=>`<option value="${a.id}">${escapeHtml(a.name)}</option>`).join("");
+  if ([...acc.options].some((o)=>o.value===curAcc)) acc.value=curAcc;
+}
+document.querySelectorAll("[data-period]").forEach((b)=>b.addEventListener("click",()=>{
+  detailPeriod=b.dataset.period; renderDetail();
+}));
+$("periodPrev").addEventListener("click",()=>{ detailAnchor=shiftAnchor(detailPeriod,detailAnchor||todayIso(),-1); renderDetail(); });
+$("periodNext").addEventListener("click",()=>{ detailAnchor=shiftAnchor(detailPeriod,detailAnchor||todayIso(),1); renderDetail(); });
+$("periodToday").addEventListener("click",()=>{ detailAnchor=todayIso(); renderDetail(); });
+["detailType","detailCategory","detailAccount"].forEach((id)=>{
+  $(id).addEventListener("input",renderDetail); $(id).addEventListener("change",renderDetail);
+});
+$("detailList").addEventListener("click",(e)=>{
+  const btn=e.target.closest("[data-detail]"); if(!btn) return;
+  const [kind,id]=btn.dataset.detail.split(":");
+  let rows="";
+  if (kind==="transferencia") {
+    const t=state.transfers.find((x)=>x.id===id); if(!t) return;
+    rows=`<p><strong>${escapeHtml(t.concept)}</strong></p>
+      <p>Tipo: Transferencia</p><p>Importe: ${fmt(t.cents)}</p><p>Fecha: ${escapeHtml(t.date)}</p>
+      <p>Origen: ${escapeHtml(accountName(t.fromAccountId))}</p><p>Destino: ${escapeHtml(accountName(t.toAccountId))}</p>`;
+  } else {
+    const m=state.movements.find((x)=>x.id===id); if(!m) return;
+    rows=`<p><strong>${escapeHtml(m.concept)}</strong></p>
+      <p>Tipo: ${m.type==="ingreso"?"Ingreso":"Gasto"}</p><p>Importe: ${fmt(m.cents)}</p><p>Fecha: ${escapeHtml(m.date)}</p>
+      <p>Cuenta: ${escapeHtml(accountName(m.accountId))}</p><p>Categoría: ${escapeHtml(categoryName(m.categoryId))}</p>`;
+  }
+  $("detailBody").innerHTML=rows;
+  const dlg=$("detailDialog");
+  if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
+});
+$("detailClose").addEventListener("click",()=>{ const d=$("detailDialog"); if(d.close) d.close(); else d.removeAttribute("open"); });
 
 ["filterSearch", "filterType", "filterCategory", "filterAccount", "filterFrom", "filterTo", "filterMin", "filterMax"]
   .forEach((id) => { $(id).addEventListener("input", renderHistory); $(id).addEventListener("change", renderHistory); });

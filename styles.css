@@ -204,3 +204,14 @@ table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .confirm-actions .btn{min-height:48px}
 .item-actions .btn{min-height:44px}
 button[disabled]{opacity:.55;pointer-events:none}
+
+/* Fase 2 Módulo 5: historial detallado */
+.period-bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.period-bar .btn{min-height:44px;flex:1}
+.period-bar .active-period{border-color:var(--gold,#c5a46d);color:var(--gold,#c5a46d);font-weight:700}
+.period-nav{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}
+.period-nav .btn{min-width:44px;min-height:44px}
+.period-nav strong{flex:1;text-align:center;text-transform:capitalize;overflow-wrap:anywhere}
+.day-head{margin:16px 0 6px;color:var(--gold,#c5a46d);text-transform:capitalize;font-size:.95rem}
+.detail-item{width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--border,rgba(128,128,128,.25));cursor:pointer;min-height:56px;color:inherit;font:inherit}
+.detail-item small{display:block;opacity:.75}

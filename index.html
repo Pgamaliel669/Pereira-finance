@@ -192,6 +192,41 @@
       <div id="filterSummary" class="filter-summary" aria-live="polite"></div>
       <div id="movementList" class="list"></div>
     </article>
+    <article class="card panel">
+      <h3>Historial detallado</h3>
+      <p class="note">Solo consulta: ver el historial no modifica movimientos ni saldos.</p>
+      <div class="period-bar" role="group" aria-label="Periodo">
+        <button class="btn ghost small" type="button" data-period="dia">Día</button>
+        <button class="btn ghost small" type="button" data-period="semana">Semana</button>
+        <button class="btn ghost small" type="button" data-period="mes">Mes</button>
+        <button class="btn ghost small" type="button" data-period="ano">Año</button>
+      </div>
+      <div class="period-nav">
+        <button class="btn ghost" type="button" id="periodPrev" aria-label="Periodo anterior">‹</button>
+        <strong id="periodLabel" aria-live="polite"></strong>
+        <button class="btn ghost" type="button" id="periodNext" aria-label="Periodo siguiente">›</button>
+        <button class="btn ghost small" type="button" id="periodToday">Hoy</button>
+      </div>
+      <div class="filters-grid">
+        <label>Tipo
+          <select id="detailType">
+            <option value="">Todos</option>
+            <option value="ingreso">Ingresos</option>
+            <option value="gasto">Gastos</option>
+            <option value="transferencia">Transferencias</option>
+          </select>
+        </label>
+        <label>Categoría
+          <select id="detailCategory"><option value="__all">Todas</option></select>
+        </label>
+        <label>Cuenta
+          <select id="detailAccount"><option value="__all">Todas (saldo total)</option></select>
+        </label>
+      </div>
+      <div id="detailSummary" class="filter-summary" aria-live="polite"></div>
+      <p class="note" id="detailBalanceNote"></p>
+      <div id="detailList" class="list"></div>
+    </article>
   </section>
 
   <!-- ============ CUENTAS ============ -->
@@ -383,6 +418,13 @@
   <span id="toastMsg"></span>
   <button id="toastUndo" class="toast-undo" type="button" hidden>DESHACER</button>
 </div>
+<dialog id="detailDialog" class="confirm-dialog" aria-labelledby="detailTitle">
+  <h3 id="detailTitle">Detalle de la operación</h3>
+  <div id="detailBody" class="confirm-details"></div>
+  <div class="confirm-actions">
+    <button id="detailClose" class="btn primary" type="button">Cerrar</button>
+  </div>
+</dialog>
 <dialog id="confirmDialog" class="confirm-dialog" aria-labelledby="confirmTitle">
   <h3 id="confirmTitle">Confirmar eliminación</h3>
   <div id="confirmDetails" class="confirm-details"></div>
