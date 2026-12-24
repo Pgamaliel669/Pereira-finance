@@ -444,7 +444,266 @@ function upcomingPaymentsHtml(limit, withActions) {
     </div>`).join("");
 }
 
+
+/* ---------- Inteligencia financiera (Fase 3.1) ----------
+   Análisis de SOLO LECTURA, 100% local: no muta estado ni localStorage,
+   no usa APIs ni IA externa. Las transferencias nunca cuentan como
+   ingreso ni gasto. Umbrales documentados:
+   - Aumento significativo: categoría del mes actual >= media de meses
+     anteriores con datos * 1,30 y diferencia >= 20 €.
+   - Presupuesto en alerta: gastado >= 80 % del límite del mes actual.
+   - Ingreso probablemente recurrente (estimación): mismo concepto y
+     categoría en >= 3 meses distintos. */
+function intelPrevMonthKey(key) {
+  let [y, m] = key.split("-").map(Number); m -= 1;
+  if (m === 0) { m = 12; y -= 1; }
+  return y + "-" + String(m).padStart(2, "0");
+}
+function intelMonthKeysBack(today, n) {
+  const out = []; let key = today.slice(0, 7);
+  for (let i = 0; i < n; i++) { out.unshift(key); key = intelPrevMonthKey(key); }
+  return out;
+}
+function analyzeFinances(s, today) {
+  s = s || state; today = today || todayIso();
+  const cur = today.slice(0, 7), prev = intelPrevMonthKey(cur);
+  const movs = (s.movements || []).filter((m) => m && m.cents > 0 && /^\d{4}-\d{2}-\d{2}$/.test(m.date || ""));
+  const catName = (id) => { const c = (s.categories || []).find((x) => x.id === id); return c ? c.name : NO_CATEGORY; };
+  const catColor = (id) => { const c = (s.categories || []).find((x) => x.id === id); return c ? c.color : NO_CATEGORY_COLOR; };
+  const accName = (id) => { const a = (s.accounts || []).find((x) => x.id === id); return a ? a.name : "Sin cuenta"; };
+  const byMonth = {};
+  movs.forEach((m) => {
+    const k = m.date.slice(0, 7);
+    byMonth[k] = byMonth[k] || { key: k, income: 0, expense: 0, count: 0 };
+    byMonth[k][m.type === "ingreso" ? "income" : "expense"] += m.cents;
+    byMonth[k].count += 1;
+  });
+  const monthsWithData = Object.keys(byMonth).sort();
+  const monthly = monthsWithData.map((k) => ({ ...byMonth[k], balance: byMonth[k].income - byMonth[k].expense }));
+  const totalIncome = monthly.reduce((a, m) => a + m.income, 0);
+  const totalExpense = monthly.reduce((a, m) => a + m.expense, 0);
+  const curM = byMonth[cur] || { income: 0, expense: 0, count: 0 };
+  const prevM = byMonth[prev] || { income: 0, expense: 0, count: 0 };
+  const accountsTotal = (s.accounts || []).reduce((a, x) => a + x.cents, 0);
+  const goalsSaved = (s.goals || []).reduce((a, x) => a + x.savedCents, 0);
+  const debtsTotal = (s.debts || []).reduce((a, x) => a + x.cents, 0);
+  const netWorth = accountsTotal + goalsSaved - debtsTotal;
+  const avgBalance = monthly.length ? Math.round(monthly.reduce((a, m) => a + m.balance, 0) / monthly.length) : null;
+  const avgIncome = monthly.length ? Math.round(totalIncome / monthly.length) : null;
+  const savingsRate = totalIncome > 0 ? Math.round(((totalIncome - totalExpense) / totalIncome) * 1000) / 10 : null;
+  const incomeExpenseRatio = totalExpense > 0 ? Math.round((totalIncome / totalExpense) * 100) / 100 : null;
+  const positiveBalances = monthly.filter((m) => m.balance > 0);
+  const savingCapacity = positiveBalances.length
+    ? Math.round(positiveBalances.reduce((a, m) => a + m.balance, 0) / positiveBalances.length) : null;
+  const fixedMonthly = (s.payments || []).reduce((a, p) => a + p.cents, 0);
+  const fixedWeight = fixedMonthly > 0 && avgIncome > 0 ? Math.round((fixedMonthly / avgIncome) * 1000) / 10 : null;
+
+  const groupSum = (list, keyFn, nameFn, colorFn) => {
+    const map = {};
+    list.forEach((m) => { const k = keyFn(m); map[k] = map[k] || { id: k, name: nameFn(m), color: colorFn ? colorFn(m) : null, cents: 0, count: 0 }; map[k].cents += m.cents; map[k].count += 1; });
+    return Object.values(map).sort((a, b) => b.cents - a.cents);
+  };
+  const expenses = movs.filter((m) => m.type !== "ingreso");
+  const incomes = movs.filter((m) => m.type === "ingreso");
+  const expenseByCategory = groupSum(expenses, (m) => m.categoryId || "", (m) => catName(m.categoryId), (m) => catColor(m.categoryId))
+    .map((g) => ({ ...g, share: totalExpense > 0 ? Math.round((g.cents / totalExpense) * 1000) / 10 : 0 }));
+  const incomeByCategory = groupSum(incomes, (m) => m.categoryId || "", (m) => catName(m.categoryId), (m) => catColor(m.categoryId));
+  const incomeByAccount = groupSum(incomes, (m) => m.accountId || "", (m) => accName(m.accountId));
+
+  /* Aumentos significativos por categoría: mes actual vs media anterior */
+  const priorKeys = monthsWithData.filter((k) => k < cur);
+  const increases = [];
+  if (priorKeys.length) {
+    const catIds = [...new Set(expenses.map((m) => m.categoryId || ""))];
+    catIds.forEach((id) => {
+      const curCents = expenses.filter((m) => (m.categoryId || "") === id && m.date.slice(0, 7) === cur)
+        .reduce((a, m) => a + m.cents, 0);
+      const priorAvg = Math.round(priorKeys.reduce((a, k) => a + expenses
+        .filter((m) => (m.categoryId || "") === id && m.date.slice(0, 7) === k)
+        .reduce((x, m) => x + m.cents, 0), 0) / priorKeys.length);
+      if (priorAvg > 0 && curCents >= priorAvg * 1.3 && curCents - priorAvg >= 2000)
+        increases.push({ categoryId: id, name: catName(id), currentCents: curCents, priorAvgCents: priorAvg,
+          diffCents: curCents - priorAvg, pct: Math.round(((curCents - priorAvg) / priorAvg) * 100) });
+    });
+  }
+
+  /* Ingresos recurrentes vs puntuales (estimación) */
+  const incGroups = {};
+  incomes.forEach((m) => {
+    const k = normName(m.concept) + "|" + (m.categoryId || "");
+    incGroups[k] = incGroups[k] || { concept: m.concept, category: catName(m.categoryId), months: new Set(), cents: 0, count: 0 };
+    incGroups[k].months.add(m.date.slice(0, 7)); incGroups[k].cents += m.cents; incGroups[k].count += 1;
+  });
+  const recurringIncome = Object.values(incGroups).filter((g) => g.months.size >= 3)
+    .map((g) => ({ concept: g.concept, category: g.category, months: g.months.size, cents: g.cents, count: g.count }))
+    .sort((a, b) => b.cents - a.cents);
+  const oneOffIncomeCents = incomes.filter((m) =>
+    incGroups[normName(m.concept) + "|" + (m.categoryId || "")].months.size < 3)
+    .reduce((a, m) => a + m.cents, 0);
+
+  /* Presupuestos del mes actual */
+  const budgetAlerts = (s.budgets || []).map((b) => {
+    const spent = expenses.filter((m) => (m.categoryId || "") === (b.categoryId || "") && m.date.slice(0, 7) === cur)
+      .reduce((a, m) => a + m.cents, 0);
+    return { categoryId: b.categoryId || "", name: catName(b.categoryId), spentCents: spent,
+      limitCents: b.limitCents, pct: b.limitCents > 0 ? Math.round((spent / b.limitCents) * 100) : 0 };
+  }).filter((b) => b.pct >= 80).sort((a, b) => b.pct - a.pct);
+
+  /* Duplicados posibles */
+  const dupMap = {};
+  movs.forEach((m) => {
+    const k = [m.type, normName(m.concept), m.cents, m.date, m.accountId || ""].join("|");
+    dupMap[k] = dupMap[k] || { concept: m.concept, cents: m.cents, date: m.date, count: 0 };
+    dupMap[k].count += 1;
+  });
+  const duplicates = Object.values(dupMap).filter((d) => d.count > 1);
+
+  const negativeMonths = monthly.filter((m) => m.balance < 0);
+  const insufficient = movs.length === 0 || monthsWithData.length < 2 || totalIncome === 0;
+
+  /* Evolución 6 meses + patrimonio reconstruido (deudas/metas actuales constantes) */
+  const evolution = intelMonthKeysBack(today, 6).map((k) => {
+    const m = byMonth[k] || { income: 0, expense: 0 };
+    const after = monthly.filter((x) => x.key > k).reduce((a, x) => a + x.balance, 0);
+    return { key: k, income: m.income, expense: m.expense, balance: m.income - m.expense,
+      netWorthCents: netWorth - after };
+  });
+  const pctChange = (now, before) => before > 0 ? Math.round(((now - before) / before) * 100) : null;
+
+  const alerts = [];
+  increases.forEach((i) => alerts.push(`Gasto en «${i.name}» sube a ${fmt(i.currentCents)} este mes, un ${i.pct} % más que tu media anterior (${fmt(i.priorAvgCents)}).`));
+  budgetAlerts.forEach((b) => alerts.push(b.pct >= 100
+    ? `Presupuesto de «${b.name}» superado: ${fmt(b.spentCents)} de ${fmt(b.limitCents)} (${b.pct} %).`
+    : `Presupuesto de «${b.name}» al ${b.pct} %: ${fmt(b.spentCents)} de ${fmt(b.limitCents)}.`));
+  duplicates.forEach((d) => alerts.push(`Posible duplicado: «${d.concept}» ${fmt(d.cents)} el ${d.date} aparece ${d.count} veces.`));
+  negativeMonths.forEach((m) => alerts.push(`En ${monthLabel(m.key)} gastaste ${fmt(m.expense)} e ingresaste ${fmt(m.income)}: balance ${fmt(m.balance)}.`));
+  if (insufficient) alerts.push(movs.length === 0
+    ? "Sin movimientos registrados todavía: no hay datos para un diagnóstico. Apunta tu primer ingreso o gasto."
+    : "Datos insuficientes para un diagnóstico completo: hacen falta ingresos y al menos dos meses con movimientos para comparar.");
+
+  const facts = [], estimates = [];
+  if (expenseByCategory.length && totalExpense > 0)
+    facts.push({ text: `Tu mayor gasto es «${expenseByCategory[0].name}»: ${fmt(expenseByCategory[0].cents)}, el ${expenseByCategory[0].share} % de todo lo gastado.`,
+      why: "Es la categoría donde un recorte pequeño se nota más, porque concentra la mayor parte." });
+  if (savingsRate !== null)
+    facts.push({ text: savingsRate >= 0
+      ? `Tu tasa de ahorro histórica es del ${savingsRate} %: de cada 100 € que ingresas, te quedan ${savingsRate} €.`
+      : `Tu tasa de ahorro histórica es del ${savingsRate} %: gastas más de lo que ingresas según tus registros.`,
+      why: "Sale de tus ingresos y gastos totales registrados, sin transferencias." });
+  if (negativeMonths.length)
+    facts.push({ text: `Tienes ${negativeMonths.length} mes(es) con gastos superiores a los ingresos.`,
+      why: "Revisar qué pasó en esos meses ayuda a prever el próximo gasto fuerte." });
+  if (budgetAlerts.length)
+    facts.push({ text: `Vigila «${budgetAlerts[0].name}»: va al ${budgetAlerts[0].pct} % de su presupuesto este mes.`,
+      why: "A este ritmo puede superarlo antes de fin de mes." });
+  if (savingCapacity !== null)
+    estimates.push({ text: `Capacidad de ahorro estimada: unos ${fmt(savingCapacity)} en un mes bueno.`,
+      why: "Es la media del balance de tus meses en positivo; es una estimación, no una promesa." });
+  if (recurringIncome.length)
+    estimates.push({ text: `Ingreso probablemente recurrente: «${recurringIncome[0].concept}» aparece en ${recurringIncome[0].months} meses (${fmt(recurringIncome[0].cents)} en total).`,
+      why: "Se repite en 3 o más meses; trátalo como base y los ingresos puntuales como extra." });
+  if (fixedWeight !== null)
+    estimates.push({ text: `Tus pagos recurrentes registrados suman ${fmt(fixedMonthly)} al mes, el ${fixedWeight} % de tu ingreso mensual medio.`,
+      why: "Es el peso de tus gastos fijos identificados; si falta alguno por registrar, el peso real es mayor." });
+
+  return { today, currentKey: cur, prevKey: prev, movementCount: movs.length,
+    monthsWithData, monthly, totalIncome, totalExpense,
+    current: { income: curM.income, expense: curM.expense, balance: curM.income - curM.expense },
+    previous: { income: prevM.income, expense: prevM.expense, balance: prevM.income - prevM.expense },
+    incomeChangePct: pctChange(curM.income, prevM.income),
+    expenseChangePct: pctChange(curM.expense, prevM.expense),
+    avgBalance, avgIncome, accountsTotal, goalsSaved, debtsTotal, netWorth,
+    available: accountsTotal, savingsRate, incomeExpenseRatio, savingCapacity,
+    fixedMonthly, fixedWeight, expenseByCategory, incomeByCategory, incomeByAccount,
+    increases, recurringIncome, oneOffIncomeCents, budgetAlerts, duplicates,
+    negativeMonths, insufficient, evolution, alerts, facts, estimates };
+}
+
+function intelBars(rows, total) {
+  if (!rows.length) return emptyMsg("Sin datos todavía.");
+  return rows.slice(0, 6).map((r) => {
+    const pct = total > 0 ? Math.max(2, Math.round((r.cents / total) * 100)) : 0;
+    return `<div class="intel-row"><span><span class="cat-dot" style="background:${r.color || NO_CATEGORY_COLOR}" aria-hidden="true"></span>${escapeHtml(r.name)}</span>
+      <strong>${fmt(r.cents)}${r.share !== undefined ? " · " + r.share + " %" : ""}</strong></div>
+      <div class="intel-bar" aria-hidden="true"><span style="width:${pct}%;background:${r.color || NO_CATEGORY_COLOR}"></span></div>`;
+  }).join("");
+}
+function intelChart(evolution) {
+  const max = Math.max(...evolution.flatMap((m) => [m.income, m.expense]), 1);
+  const W = 640, H = 220, base = 180, groupW = W / evolution.length, barW = 34;
+  const bars = evolution.map((m, i) => {
+    const cx = groupW * i + groupW / 2;
+    const ih = Math.round((m.income / max) * 140), eh = Math.round((m.expense / max) * 140);
+    const label = new Date(m.key + "-01T00:00:00").toLocaleDateString("es-ES", { month: "short" });
+    return `<rect x="${cx - barW - 3}" y="${base - ih}" width="${barW}" height="${ih}" fill="#17a673"><title>${escapeHtml(monthLabel(m.key))} ingresos ${fmt(m.income)}</title></rect>
+      <rect x="${cx + 3}" y="${base - eh}" width="${barW}" height="${eh}" fill="#e5534b"><title>${escapeHtml(monthLabel(m.key))} gastos ${fmt(m.expense)}</title></rect>
+      <text x="${cx}" y="${base + 22}" text-anchor="middle" class="intel-svg-label">${escapeHtml(label)}</text>`;
+  }).join("");
+  return `<svg class="intel-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolución de ingresos y gastos de los últimos 6 meses">
+    <rect x="8" y="6" width="12" height="12" fill="#17a673"></rect><text x="26" y="17" class="intel-svg-label">Ingresos</text>
+    <rect x="118" y="6" width="12" height="12" fill="#e5534b"></rect><text x="136" y="17" class="intel-svg-label">Gastos</text>
+    <line x1="8" y1="${base}" x2="${W - 8}" y2="${base}" stroke="currentColor" opacity=".35"/>${bars}</svg>`;
+}
+function renderIntelligence() {
+  const box = $("intelligencePanel");
+  if (!box) return;
+  const a = analyzeFinances();
+  if (a.movementCount === 0) {
+    box.innerHTML = `<p class="empty">Aún no hay movimientos registrados, así que no hay diagnóstico que hacer. Apunta tu primer ingreso o gasto y aquí verás tu análisis, calculado solo en tu móvil.</p>
+      <div class="intel-kpis">
+        <div><span>Patrimonio neto</span><strong>${fmt(a.netWorth)}</strong><small>Cuentas + metas − deudas</small></div>
+        <div><span>Dinero disponible</span><strong>${fmt(a.available)}</strong><small>Saldo total en cuentas</small></div>
+      </div>`;
+    return;
+  }
+  const pctTxt = (p) => p === null ? "sin mes anterior con datos" : (p >= 0 ? "+" : "") + p + " % frente al mes anterior";
+  const recHtml = (list) => list.length
+    ? `<ul class="audit-list">${list.map((r) => `<li><strong>${escapeHtml(r.text)}</strong><br><small>Por qué: ${escapeHtml(r.why)}</small></li>`).join("")}</ul>`
+    : emptyMsg("Sin recomendaciones con los datos actuales.");
+  box.innerHTML = `
+    <h4 class="intel-head">A. Diagnóstico</h4>
+    <div class="intel-kpis">
+      <div><span>Ingresos totales</span><strong class="income">${fmt(a.totalIncome)}</strong><small>${a.monthsWithData.length} mes(es) con datos</small></div>
+      <div><span>Gastos totales</span><strong class="expense">${fmt(a.totalExpense)}</strong><small>Sin transferencias</small></div>
+      <div><span>Balance de este mes</span><strong>${fmt(a.current.balance)}</strong><small>Ingresos ${fmt(a.current.income)} − gastos ${fmt(a.current.expense)}</small></div>
+      <div><span>Balance mensual medio</span><strong>${a.avgBalance === null ? "—" : fmt(a.avgBalance)}</strong><small>Media de meses con datos</small></div>
+      <div><span>Patrimonio neto</span><strong>${fmt(a.netWorth)}</strong><small>Cuentas + metas − deudas</small></div>
+      <div><span>Dinero disponible</span><strong>${fmt(a.available)}</strong><small>Saldo total en cuentas</small></div>
+      <div><span>Porcentaje de ahorro</span><strong>${a.savingsRate === null ? "—" : a.savingsRate + " %"}</strong><small>${a.savingsRate === null ? "Faltan ingresos registrados" : "De lo ingresado, lo que te queda"}</small></div>
+    </div>
+    <h4 class="intel-head">B. Análisis de gastos</h4>
+    ${intelBars(a.expenseByCategory, a.totalExpense)}
+    <p class="note">Este mes gastas ${fmt(a.current.expense)} (${pctTxt(a.expenseChangePct)}).</p>
+    ${intelChart(a.evolution)}
+    <h4 class="intel-head">C. Análisis de ingresos</h4>
+    <p class="note">Este mes ingresas ${fmt(a.current.income)} (${pctTxt(a.incomeChangePct)}).</p>
+    <p class="intel-sub">Por categoría</p>${intelBars(a.incomeByCategory, a.totalIncome)}
+    <p class="intel-sub">Por cuenta</p>${intelBars(a.incomeByAccount, a.totalIncome)}
+    ${a.recurringIncome.length
+      ? `<p class="note">Probablemente recurrentes (estimación): ${a.recurringIncome.map((r) => `«${escapeHtml(r.concept)}» en ${r.months} meses`).join("; ")}. Ingresos puntuales: ${fmt(a.oneOffIncomeCents)}.</p>`
+      : `<p class="note">Aún no se detectan ingresos recurrentes: haría falta el mismo ingreso en 3 o más meses. Todo lo registrado cuenta como puntual por ahora.</p>`}
+    <h4 class="intel-head">D. Indicadores</h4>
+    <table class="audit-table">
+      <tr><td>Tasa de ahorro</td><td><strong>${a.savingsRate === null ? "—" : a.savingsRate + " %"}</strong></td><td>Lo que te queda de cada 100 € ingresados</td></tr>
+      <tr><td>Ingresos / gastos</td><td><strong>${a.incomeExpenseRatio === null ? "—" : a.incomeExpenseRatio}</strong></td><td>Por encima de 1 ingresas más de lo que gastas</td></tr>
+      <tr><td>Capacidad de ahorro estimada</td><td><strong>${a.savingCapacity === null ? "—" : fmt(a.savingCapacity)}</strong></td><td>Media de tus meses en positivo (estimación)</td></tr>
+      <tr><td>Peso de gastos fijos</td><td><strong>${a.fixedWeight === null ? "—" : a.fixedWeight + " %"}</strong></td><td>${a.fixedMonthly > 0 ? "Pagos recurrentes registrados: " + fmt(a.fixedMonthly) + "/mes" : "Sin pagos recurrentes identificados"}</td></tr>
+    </table>
+    <p class="intel-sub">Evolución del patrimonio (reconstruida)</p>
+    <table class="audit-table"><tr><th>Mes</th><th>Balance</th><th>Patrimonio al cierre</th></tr>
+      ${a.evolution.map((m) => `<tr><td>${escapeHtml(monthLabel(m.key))}</td><td>${fmt(m.balance)}</td><td><strong>${fmt(m.netWorthCents)}</strong></td></tr>`).join("")}
+    </table>
+    <p class="note">Patrimonio reconstruido desde hoy con tus movimientos; deudas y metas se toman como están ahora, así que es una aproximación honesta, no un registro histórico guardado.</p>
+    <h4 class="intel-head">E. Alertas</h4>
+    ${a.alerts.length ? `<ul class="audit-list warning">${a.alerts.map((x) => `<li>⚠ ${escapeHtml(x)}</li>`).join("")}</ul>`
+      : `<p class="empty">Sin alertas: nada sube de forma significativa ni hay presupuestos en riesgo.</p>`}
+    <h4 class="intel-head">F. Recomendaciones</h4>
+    <p class="intel-sub">Hechos calculados</p>${recHtml(a.facts)}
+    <p class="intel-sub">Estimaciones</p>${recHtml(a.estimates)}`;
+}
+
 function renderReview(income, expense) {
+  renderIntelligence();
   const key = currentMonthKey();
   const balance = income - expense;
   const savingRate = income > 0 ? Math.round((balance / income) * 100) : null;

@@ -225,3 +225,17 @@ button[disabled]{opacity:.55;pointer-events:none}
 .audit-head{margin:.9rem 0 .3rem}
 .audit-head.ok{color:#17a673}.audit-head.warning{color:var(--gold,#c5a46d)}.audit-head.error{color:#e5534b}
 .audit-list{margin:.2rem 0;padding-left:1.1rem;display:grid;gap:.35rem;line-height:1.45;overflow-wrap:anywhere}
+
+/* Fase 3.1: inteligencia financiera */
+.intel-head{margin:1.1rem 0 .5rem;color:var(--gold,#c5a46d)}
+.intel-sub{margin:.8rem 0 .3rem;font-weight:700}
+.intel-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:.6rem}
+.intel-kpis>div{background:var(--card-2,rgba(255,255,255,.04));border:1px solid var(--border,rgba(128,128,128,.25));border-radius:14px;padding:.7rem}
+.intel-kpis span{display:block;font-size:.82rem;opacity:.8}
+.intel-kpis strong{display:block;font-size:1.15rem;margin:.15rem 0;overflow-wrap:anywhere}
+.intel-kpis small{opacity:.75;line-height:1.35;display:block}
+.intel-row{display:flex;justify-content:space-between;gap:1rem;margin-top:.55rem;overflow-wrap:anywhere}
+.intel-bar{height:8px;border-radius:99px;background:rgba(128,128,128,.22);overflow:hidden;margin-top:.25rem}
+.intel-bar span{display:block;height:100%;border-radius:99px}
+.intel-chart{width:100%;height:auto;color:inherit;margin-top:.4rem}
+.intel-svg-label{fill:currentColor;font-size:15px;opacity:.85}
