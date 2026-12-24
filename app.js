@@ -26,7 +26,7 @@ function baseCategories() {
   ];
 }
 function emptyState() {
-  return { movements: [], accounts: [], budgets: [], payments: [], debts: [], goals: [], categories: baseCategories(), transfers: [] };
+  return { movements: [], accounts: [], budgets: [], payments: [], debts: [], goals: [], categories: baseCategories(), transfers: [], emergencyEssentialsCents: 0 };
 }
 function normName(v) { return String(v||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
 /* Sanea cualquier estado (guardado o importado): descarta elementos
@@ -85,10 +85,21 @@ function sanitizeState(p) {
   if (Array.isArray(p.debts)) s.debts = p.debts.filter((d) => d && typeof d === "object")
     .map((d) => ({ id: id(d.id), name: str(d.name, 60), cents: num(d.cents) }))
     .filter((d) => d.cents !== null && d.cents > 0 && d.name);
+  /* Objetivos (Fase 3.2): migración aditiva. Las metas anteriores conservan
+     id, nombre, objetivo y acumulado; description/deadline/kind/ops nacen
+     vacíos y el acumulado previo queda como saldo inicial sin historial. */
   if (Array.isArray(p.goals)) s.goals = p.goals.filter((g) => g && typeof g === "object")
-    .map((g) => ({ id: id(g.id), name: str(g.name, 60), targetCents: num(g.targetCents),
-      savedCents: Math.max(0, num(g.savedCents) || 0) }))
+    .map((g) => ({ id: id(g.id), name: str(g.name, 60), description: str(g.description, 160),
+      targetCents: num(g.targetCents), savedCents: Math.max(0, num(g.savedCents) || 0),
+      deadline: isValidIsoDate(g.deadline) ? g.deadline : "",
+      kind: ["vivienda", "emergencia", "personal"].includes(g.kind) ? g.kind : "personal",
+      ops: Array.isArray(g.ops) ? g.ops.filter((o) => o && typeof o === "object")
+        .map((o) => ({ id: id(o.id), type: o.type === "retiro" ? "retiro" : "aporte",
+          cents: num(o.cents), accountId: str(o.accountId, 60),
+          date: isValidIsoDate(o.date) ? o.date : todayIso(), note: str(o.note, 80) }))
+        .filter((o) => o.cents !== null && o.cents > 0) : [] }))
     .filter((g) => g.targetCents !== null && g.targetCents > 0 && g.name);
+  s.emergencyEssentialsCents = Math.max(0, num(p.emergencyEssentialsCents) || 0);
   return s;
 }
 function loadState() {
@@ -209,6 +220,108 @@ function sumType(list, type) { return list.filter((m) => m.type === type).reduce
 function accountsTotalCents() { return state.accounts.reduce((s, a) => s + a.cents, 0); }
 function debtsTotalCents() { return state.debts.reduce((s, d) => s + d.cents, 0); }
 function goalsSavedCents() { return state.goals.reduce((s, g) => s + g.savedCents, 0); }
+
+/* ---------- Objetivos y ahorro (Fase 3.2) ----------
+   Aportar mueve dinero cuenta -> objetivo y retirar lo devuelve.
+   Nunca son ingreso/gasto ordinario: viven fuera de movements, así que
+   dashboard, presupuestos e inteligencia no los cuentan. Patrimonio =
+   cuentas + objetivos - deudas, sin doble conteo porque el dinero
+   aportado ya salió de la cuenta. */
+function goalRemainingCents(g) { return Math.max(0, g.targetCents - g.savedCents); }
+function goalProgressPct(g) { return g.targetCents > 0 ? Math.min(100, Math.round((g.savedCents / g.targetCents) * 100)) : 0; }
+function monthsUntilDeadline(deadline, today) {
+  if (!isValidIsoDate(deadline)) return null;
+  const [y1, m1, d1] = (today || todayIso()).split("-").map(Number);
+  const [y2, m2, d2] = deadline.split("-").map(Number);
+  let months = (y2 - y1) * 12 + (m2 - m1) + (d2 >= d1 ? 0 : -1);
+  return months;
+}
+function goalMonthlyNeededCents(g, today) {
+  const remaining = goalRemainingCents(g);
+  if (remaining === 0) return 0;
+  const months = monthsUntilDeadline(g.deadline, today);
+  if (months === null) return null;
+  if (months <= 0) return remaining;
+  return Math.ceil(remaining / months);
+}
+function goalNetRhythmCents(g) {
+  const ops = (g.ops || []).filter((o) => isValidIsoDate(o.date));
+  if (!ops.length) return null;
+  const net = ops.reduce((s, o) => s + (o.type === "aporte" ? o.cents : -o.cents), 0);
+  const first = ops.map((o) => o.date).sort()[0];
+  const months = Math.max(1, monthsUntilDeadline(todayIso(), first) + 1);
+  return Math.round(net / months);
+}
+function applyGoalOp(g, op, dir) {
+  const acc = state.accounts.find((a) => a.id === op.accountId);
+  const sign = op.type === "aporte" ? 1 : -1;
+  /* Sin clamp: al editar se deshace y reaplica, y un clamp intermedio
+     descuadraría el acumulado si hubo retiradas entre medias. */
+  g.savedCents += dir * sign * op.cents;
+  if (acc) acc.cents -= dir * sign * op.cents;
+}
+function addGoalOp(goalId, data) {
+  const g = state.goals.find((x) => x.id === goalId);
+  if (!g) return { error: "El objetivo ya no existe" };
+  if (!data.cents || data.cents <= 0) return { error: "Importe no válido: debe ser mayor que 0" };
+  if (!state.accounts.some((a) => a.id === data.accountId)) return { error: "Elige la cuenta de la operación" };
+  if (data.type === "retiro" && data.cents > g.savedCents)
+    return { error: "No puedes retirar más de lo acumulado (" + fmt(g.savedCents) + ")" };
+  const op = { id: uid(), type: data.type === "retiro" ? "retiro" : "aporte",
+    cents: data.cents, accountId: data.accountId,
+    date: isValidIsoDate(data.date) ? data.date : todayIso(), note: String(data.note || "").slice(0, 80) };
+  g.ops = g.ops || []; g.ops.push(op); applyGoalOp(g, op, 1);
+  return { op, goal: g };
+}
+function editGoalOp(goalId, opId, data) {
+  const g = state.goals.find((x) => x.id === goalId);
+  const op = g && (g.ops || []).find((o) => o.id === opId);
+  if (!g || !op) return { error: "La operación ya no existe" };
+  if (!data.cents || data.cents <= 0) return { error: "Importe no válido" };
+  if (!state.accounts.some((a) => a.id === data.accountId)) return { error: "Elige la cuenta" };
+  const savedAfterUndo = g.savedCents - (op.type === "aporte" ? op.cents : -op.cents);
+  if (data.type === "retiro" && data.cents > savedAfterUndo)
+    return { error: "No puedes retirar más de lo acumulado" };
+  applyGoalOp(g, op, -1);
+  op.type = data.type === "retiro" ? "retiro" : "aporte";
+  op.cents = data.cents; op.accountId = data.accountId;
+  op.date = isValidIsoDate(data.date) ? data.date : op.date; op.note = String(data.note || "").slice(0, 80);
+  applyGoalOp(g, op, 1);
+  return { op, goal: g };
+}
+function removeGoalOp(goalId, opId) {
+  const g = state.goals.find((x) => x.id === goalId);
+  if (!g) return null;
+  const idx = (g.ops || []).findIndex((o) => o.id === opId);
+  if (idx < 0) return null;
+  const op0 = g.ops[idx];
+  if (g.savedCents - (op0.type === "aporte" ? op0.cents : -op0.cents) < 0) return null;
+  const [op] = g.ops.splice(idx, 1);
+  applyGoalOp(g, op, -1);
+  return { goalId, op, index: idx };
+}
+function restoreGoalOp(removed) {
+  const g = state.goals.find((x) => x.id === removed.goalId);
+  if (!g || (g.ops || []).some((o) => o.id === removed.op.id)) return false;
+  g.ops.splice(Math.min(removed.index, g.ops.length), 0, removed.op);
+  applyGoalOp(g, removed.op, 1);
+  return true;
+}
+function emergencyFundInfo(s) {
+  s = s || state;
+  const manual = Math.max(0, s.emergencyEssentialsCents || 0);
+  const paymentsSum = (s.payments || []).reduce((a, p) => a + (p.cents || 0), 0);
+  const essentials = manual > 0 ? manual : paymentsSum;
+  const source = manual > 0 ? "manual" : (paymentsSum > 0 ? "pagos" : "");
+  const goal = (s.goals || []).find((g) => g.kind === "emergencia") || null;
+  const saved = goal ? goal.savedCents : 0;
+  const rhythm = goal ? goalNetRhythmCents(goal) : null;
+  return { essentials, source, goal, saved, rhythm,
+    targets: [3, 6, 9].map((months) => ({ months, cents: essentials * months,
+      pct: essentials > 0 ? Math.min(100, Math.round((saved / (essentials * months)) * 100)) : 0,
+      monthsNeeded: essentials > 0 && rhythm && rhythm > 0 && saved < essentials * months
+        ? Math.ceil((essentials * months - saved) / rhythm) : (saved >= essentials * months && essentials > 0 ? 0 : null) })) };
+}
 function accountName(id) {
   const a = state.accounts.find((x) => x.id === id);
   return a ? a.name : "Sin cuenta";
@@ -419,24 +532,84 @@ function render() {
     </span></div>`).join("")
     : emptyMsg("Sin deudas registradas. 🎉");
 
-  /* Ahorro */
-  $("goalList").innerHTML = state.goals.length ? state.goals.map((g) => {
-    const pct = g.targetCents ? Math.min(100, Math.round((g.savedCents / g.targetCents) * 100)) : 0;
-    return `<div class="item"><div style="flex:1;min-width:200px">
-      <strong>${escapeHtml(g.name)}</strong>
-      <small>${fmt(g.savedCents)} de ${fmt(g.targetCents)} (${pct}%)</small>
-      <div class="bar"><div style="width:${pct}%"></div></div></div>
-      <span class="item-actions">
-        <button class="btn ghost small" type="button" data-add-goal="${g.id}">Aportar</button>
-        <button class="btn ghost small" type="button" data-delete-goal="${g.id}">Borrar</button>
-      </span></div>`;
-  }).join("") : emptyMsg("Sin metas de ahorro. Crea la primera: fondo de emergencia, carnet A2…");
+  /* Objetivos y ahorro (Fase 3.2) */
+  renderGoals();
 
   fillCategorySelect($("movementCategory"), $("movementType").value === "ingreso" ? "income" : "expense", true);
   fillCategorySelect($("budgetCategory"), "expense", true);
   renderCategories();
   renderReview(income, expense);
   drawChart();
+}
+
+
+/* ---------- Objetivos y ahorro: render (Fase 3.2) ---------- */
+function renderGoals() {
+  const goalSel = $("goalOpGoal"), accSel = $("goalOpAccount");
+  if (goalSel && accSel) {
+    const curG = goalSel.value, curA = accSel.value;
+    goalSel.innerHTML = state.goals.length
+      ? state.goals.map((g) => `<option value="${g.id}">${escapeHtml(g.name)} (${fmt(g.savedCents)})</option>`).join("")
+      : '<option value="">Sin objetivos todavía</option>';
+    accSel.innerHTML = state.accounts.length
+      ? state.accounts.map((a) => `<option value="${a.id}">${escapeHtml(a.name)} (${fmt(a.cents)})</option>`).join("")
+      : '<option value="">Sin cuentas todavía</option>';
+    if ([...goalSel.options].some((o) => o.value === curG)) goalSel.value = curG;
+    if ([...accSel.options].some((o) => o.value === curA)) accSel.value = curA;
+    $("goalOpHint").hidden = state.goals.length > 0 && state.accounts.length > 0;
+  }
+  const em = emergencyFundInfo(state);
+  const emEl = $("emergencyPanel");
+  if (emEl) {
+    if (!em.essentials) {
+      emEl.innerHTML = emptyMsg("Sin datos suficientes: escribe tus gastos esenciales mensuales o registra pagos recurrentes y calcularemos la cobertura de 3, 6 y 9 meses. No recomendamos ninguna cantidad sin tus datos.");
+    } else {
+      const src = em.source === "manual" ? "según los gastos esenciales que escribiste"
+        : "estimado desde tus pagos recurrentes registrados (si falta alguno, el real es mayor)";
+      emEl.innerHTML = `<p class="note">Gastos esenciales: <strong>${fmt(em.essentials)}/mes</strong>, ${src}. ` +
+        (em.goal ? `Acumulado en «${escapeHtml(em.goal.name)}»: <strong>${fmt(em.saved)}</strong>.`
+                 : "Crea el objetivo con la plantilla «Fondo de emergencia familiar» para acumular aquí.") + "</p>" +
+        em.targets.map((t) => `<div class="goal-emergency-row"><span>${t.months} meses: <strong>${fmt(t.cents)}</strong></span>
+          <span>${t.pct}%${t.monthsNeeded === 0 ? " · completado" : t.monthsNeeded ? " · a tu ritmo, ~" + t.monthsNeeded + " mes(es)" : " · ritmo aún sin estimar"}</span>
+          <div class="bar"><div style="width:${t.pct}%"></div></div></div>`).join("");
+    }
+    const essInput = $("emergencyEssentials");
+    if (essInput && document.activeElement !== essInput && state.emergencyEssentialsCents > 0)
+      essInput.value = (state.emergencyEssentialsCents / 100).toFixed(2);
+  }
+  $("goalList").innerHTML = state.goals.length ? state.goals.map((g) => {
+    const pct = goalProgressPct(g), remaining = goalRemainingCents(g);
+    const monthly = goalMonthlyNeededCents(g);
+    const rhythm = goalNetRhythmCents(g);
+    const done = remaining === 0;
+    const ops = [...(g.ops || [])].sort((a, b) => b.date.localeCompare(a.date));
+    const opsHtml = ops.length ? ops.map((o) => `
+      <div class="item goal-op"><div><strong>${o.type === "aporte" ? "Aportación" : "Retirada"}</strong>
+      <small>${escapeHtml(o.date)} · ${escapeHtml(accountName(o.accountId))}${o.note ? " · " + escapeHtml(o.note) : ""}</small></div>
+      <span class="amount ${o.type === "aporte" ? "income" : "expense"}">${o.type === "aporte" ? "+" : "−"}${fmt(o.cents)}</span>
+      <span class="item-actions">
+        <button class="btn ghost small" type="button" data-edit-goal-op="${g.id}|${o.id}">Editar</button>
+        <button class="btn ghost small" type="button" data-delete-goal-op="${g.id}|${o.id}">Borrar</button>
+      </span></div>`).join("")
+      : emptyMsg("Sin aportaciones registradas todavía" + (g.savedCents > 0 ? " (el acumulado viene de antes de esta fase)" : "") + ".");
+    return `<article class="card panel goal-card"><div class="goal-head">
+      <div><strong>${escapeHtml(g.name)}</strong>${done ? ' <span class="goal-done">Completado</span>' : ""}
+      ${g.description ? `<small>${escapeHtml(g.description)}</small>` : ""}
+      <small>${fmt(g.savedCents)} de ${fmt(g.targetCents)} (${pct}%) · te faltan ${fmt(remaining)}${g.deadline ? " · fecha límite " + escapeHtml(g.deadline) : " · sin fecha límite"}</small>
+      <small>${done ? "Meta alcanzada. Puedes retirar el dinero a tu cuenta cuando quieras."
+        : monthly !== null ? "Para llegar a tiempo: ahorra unos " + fmt(monthly) + " al mes."
+        : rhythm !== null && rhythm > 0 ? "Sin fecha límite. Tu ritmo medio es " + fmt(rhythm) + " al mes."
+        : "Sin fecha límite: aporta a tu ritmo."}</small></div>
+      <span class="goal-pct" aria-hidden="true">${pct}%</span></div>
+      <div class="bar goal-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Progreso de ${escapeHtml(g.name)}"><div style="width:${pct}%"></div></div>
+      <span class="item-actions goal-actions">
+        <button class="btn ghost small" type="button" data-goal-op-focus="${g.id}">Aportar / retirar</button>
+        <button class="btn ghost small" type="button" data-edit-goal="${g.id}">Editar</button>
+        <button class="btn ghost small" type="button" data-delete-goal="${g.id}">Eliminar</button>
+      </span>
+      <details class="goal-history"><summary>Historial de aportaciones y retiradas (${ops.length})</summary>${opsHtml}</details>
+    </article>`;
+  }).join("") : emptyMsg("Sin objetivos todavía. Empieza con una plantilla o crea el tuyo: tú pones el importe y el plazo.");
 }
 
 function upcomingPaymentsHtml(limit, withActions) {
@@ -823,12 +996,16 @@ function auditBalances(s, today) {
       if (t.fromAccountId === a.id) flow -= t.cents;
       if (t.toAccountId === a.id) flow += t.cents;
     });
+    goals.forEach((g) => (g.ops || []).forEach((o) => {
+      if (o.accountId === a.id && !badAmount(o.cents))
+        flow += o.type === "aporte" ? -o.cents : o.cents;
+    }));
     const impliedInitial = a.cents - flow;
     if (!Number.isFinite(a.cents) || !Number.isInteger(a.cents))
       errors.push(`Cuenta «${a.name}»: saldo no válido (${a.cents}).`);
     if (a.cents < 0) warnings.push(`Cuenta «${a.name}» en negativo (${fmt(a.cents)}). Puede ser real; solo es un aviso.`);
     if (impliedInitial !== 0)
-      warnings.push(`Cuenta «${a.name}»: saldo ${fmt(a.cents)}; movimientos y transferencias explican ${fmt(flow)}. La diferencia de ${fmt(impliedInitial)} es el saldo inicial manual / diferencia explicable con el que nació la cuenta, no un error.`);
+      warnings.push(`Cuenta «${a.name}»: saldo ${fmt(a.cents)}; movimientos, transferencias y objetivos explican ${fmt(flow)}. La diferencia de ${fmt(impliedInitial)} es el saldo inicial manual / diferencia explicable con el que nació la cuenta, no un error.`);
     else passed.push(`Cuenta «${a.name}»: saldo ${fmt(a.cents)} explicado por completo por sus movimientos y transferencias.`);
     return { id: a.id, name: a.name, balanceCents: a.cents, flowCents: flow, impliedInitialCents: impliedInitial };
   });
@@ -846,7 +1023,15 @@ function auditBalances(s, today) {
   const monthIncome = month.filter((m) => m.type === "ingreso").reduce((sum, m) => sum + m.cents, 0);
   const monthExpense = month.filter((m) => m.type === "gasto").reduce((sum, m) => sum + m.cents, 0);
   passed.push(`Mes actual: ingresos ${fmt(monthIncome)} y gastos ${fmt(monthExpense)} coinciden con la suma de movimientos del mes; las transferencias no cuentan como ingreso ni gasto.`);
-  goals.forEach((g) => { if (g.savedCents > g.targetCents) warnings.push(`Meta «${g.name}»: ahorrado (${fmt(g.savedCents)}) supera el objetivo (${fmt(g.targetCents)}).`); });
+  goals.forEach((g) => {
+    if (g.savedCents > g.targetCents) warnings.push(`Objetivo «${g.name}»: acumulado (${fmt(g.savedCents)}) supera el objetivo (${fmt(g.targetCents)}).`);
+    (g.ops || []).forEach((o) => {
+      if (badAmount(o.cents)) errors.push(`Objetivo «${g.name}»: operación con importe no válido.`);
+      if (!validDate(o.date)) errors.push(`Objetivo «${g.name}»: operación con fecha no válida.`);
+      if (o.accountId && !accIds.has(o.accountId)) errors.push(`Objetivo «${g.name}»: una operación usa una cuenta que ya no existe.`);
+    });
+  });
+  if (goals.length) passed.push(`Objetivos: ${fmt(goalsSaved)} acumulados fuera de las cuentas; aportaciones y retiradas no cuentan como gasto ni ingreso.`);
   debts.forEach((d) => { if (badAmount(d.cents)) errors.push(`Deuda «${d.name}»: importe no válido.`); });
 
   return { passed, warnings, errors, accounts: accountRows,
@@ -1262,6 +1447,7 @@ function resetMovementForm() {
   $("movementId").value = "";
   $("movementDate").value = todayIso();
 $("transferDate").value = todayIso();
+$("goalOpDate").value = todayIso();
   $("movementFormTitle").textContent = "Nuevo movimiento";
   $("movementCancelEdit").hidden = true;
 }
@@ -1298,14 +1484,166 @@ $("debtForm").addEventListener("submit", (e) => {
   state.debts.push({ id: uid(), name: $("debtName").value.trim(), cents: toCents($("debtAmount").value) });
   saveState(); e.target.reset(); render(); toast("Deuda registrada");
 });
+/* Objetivos: crear/editar, plantillas, operaciones, emergencia (Fase 3.2) */
+function resetGoalForm() {
+  $("goalForm").reset(); $("goalId").value = ""; $("goalKind").value = "personal";
+  $("goalSaved").value = 0; $("goalFormTitle").textContent = "Nuevo objetivo";
+  $("goalSubmit").textContent = "Crear objetivo"; $("goalCancelEdit").hidden = true;
+}
+$("goalCancelEdit").addEventListener("click", resetGoalForm);
 $("goalForm").addEventListener("submit", (e) => {
   e.preventDefault();
-  state.goals.push({
-    id: uid(), name: $("goalName").value.trim(),
-    targetCents: toCents($("goalTarget").value),
-    savedCents: toCents($("goalSaved").value),
-  });
-  saveState(); e.target.reset(); $("goalSaved").value = 0; render(); toast("Meta creada");
+  if (!beginSubmit(e.target)) return;
+  const name = $("goalName").value.trim();
+  const targetCents = toCents($("goalTarget").value);
+  if (!name) { toast("Escribe un nombre para el objetivo"); return; }
+  if (!targetCents || targetCents <= 0) { toast("El importe objetivo debe ser mayor que 0"); return; }
+  const deadline = $("goalDeadline").value;
+  if (deadline && !isValidIsoDate(deadline)) { toast("Fecha límite no válida"); return; }
+  const editId = $("goalId").value;
+  if (editId) {
+    const g = state.goals.find((x) => x.id === editId);
+    if (!g) { toast("Ese objetivo ya no existe"); return; }
+    g.name = name; g.description = $("goalDescription").value.trim();
+    g.targetCents = targetCents; g.deadline = deadline || "";
+    /* El acumulado solo cambia con aportaciones/retiradas, no editando. */
+    toast("Objetivo actualizado");
+  } else {
+    state.goals.push({ id: uid(), name, description: $("goalDescription").value.trim(),
+      targetCents, savedCents: Math.max(0, toCents($("goalSaved").value) || 0),
+      deadline: deadline || "", kind: $("goalKind").value || "personal", ops: [] });
+    toast("Objetivo creado");
+  }
+  saveState(); resetGoalForm(); render();
+});
+function resetGoalOpForm() {
+  $("goalOpForm").reset(); $("goalOpId").value = "";
+  $("goalOpDate").value = todayIso();
+  $("goalOpSubmit").textContent = "Registrar operación";
+  $("goalOpCancelEdit").hidden = true;
+}
+$("goalOpCancelEdit").addEventListener("click", resetGoalOpForm);
+$("goalOpForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!beginSubmit(e.target)) return;
+  const goalId = $("goalOpGoal").value;
+  const data = { type: $("goalOpType").value, accountId: $("goalOpAccount").value,
+    cents: toCents($("goalOpAmount").value), date: $("goalOpDate").value || todayIso() };
+  const editRef = $("goalOpId").value;
+  const res = editRef
+    ? editGoalOp(editRef.split("|")[0], editRef.split("|")[1], data)
+    : addGoalOp(goalId, data);
+  if (res.error) { toast(res.error); return; }
+  const acc = state.accounts.find((a) => a.id === data.accountId);
+  saveState(); resetGoalOpForm(); render();
+  toast(data.type === "aporte" ? "Aportación registrada" : "Retirada registrada");
+  if (acc && acc.cents < 0) toast("Aviso: «" + acc.name + "» ha quedado en negativo (" + fmt(acc.cents) + ")");
+});
+$("emergencyForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  state.emergencyEssentialsCents = Math.max(0, toCents($("emergencyEssentials").value) || 0);
+  saveState(); render();
+  toast(state.emergencyEssentialsCents > 0 ? "Gastos esenciales guardados" : "Gastos esenciales borrados");
+});
+document.addEventListener("click", (e) => {
+  const t = e.target;
+  const tpl = t.getAttribute("data-goal-template");
+  if (tpl) {
+    const names = { vivienda: "Mi futura vivienda", emergencia: "Fondo de emergencia familiar", personal: "" };
+    resetGoalForm();
+    $("goalKind").value = tpl;
+    $("goalName").value = names[tpl] || "";
+    $("goalForm").scrollIntoView({ behavior: "smooth", block: "start" });
+    $(tpl === "personal" ? "goalName" : "goalTarget").focus();
+    toast("Plantilla lista: pon tú el importe y el plazo");
+    return;
+  }
+  const focusId = t.getAttribute("data-goal-op-focus");
+  if (focusId) {
+    resetGoalOpForm(); render();
+    $("goalOpGoal").value = focusId;
+    $("goalOpForm").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("goalOpAmount").focus();
+    return;
+  }
+  const editGoalId = t.getAttribute("data-edit-goal");
+  if (editGoalId) {
+    const g = state.goals.find((x) => x.id === editGoalId); if (!g) return;
+    $("goalId").value = g.id; $("goalKind").value = g.kind || "personal";
+    $("goalName").value = g.name; $("goalDescription").value = g.description || "";
+    $("goalTarget").value = (g.targetCents / 100).toFixed(2);
+    $("goalDeadline").value = g.deadline || "";
+    $("goalSaved").value = (g.savedCents / 100).toFixed(2);
+    $("goalFormTitle").textContent = "Editar objetivo";
+    $("goalSubmit").textContent = "Guardar cambios";
+    $("goalCancelEdit").hidden = false;
+    $("goalForm").scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  const delGoalId = t.getAttribute("data-delete-goal");
+  if (delGoalId) {
+    const g = state.goals.find((x) => x.id === delGoalId); if (!g) return;
+    const returnAcc = state.accounts.find((a) => a.id === $("goalOpAccount").value) || state.accounts[0];
+    if (g.savedCents > 0 && !returnAcc) {
+      toast("No se puede eliminar: tiene " + fmt(g.savedCents) + " acumulados y no hay cuenta a la que devolverlos. Crea una cuenta primero.");
+      return;
+    }
+    confirmDelete("¿Eliminar este objetivo?", [
+      ["Objetivo", g.name], ["Acumulado", fmt(g.savedCents)],
+      ["Destino del dinero", g.savedCents > 0 ? "Vuelve a «" + returnAcc.name + "»" : "Sin dinero acumulado"],
+      ["Historial", (g.ops || []).length + " operación(es) se eliminan con el objetivo"],
+    ]).then((ok) => {
+      if (!ok) return;
+      const idx = state.goals.findIndex((x) => x.id === delGoalId);
+      if (idx < 0) return;
+      const [removed] = state.goals.splice(idx, 1);
+      if (removed.savedCents > 0 && returnAcc) returnAcc.cents += removed.savedCents;
+      saveState(); render();
+      toast("Objetivo eliminado" + (removed.savedCents > 0 ? "; " + fmt(removed.savedCents) + " devueltos a «" + returnAcc.name + "»" : ""), () => {
+        if (state.goals.some((x) => x.id === removed.id)) return;
+        if (removed.savedCents > 0 && returnAcc) returnAcc.cents -= removed.savedCents;
+        state.goals.splice(Math.min(idx, state.goals.length), 0, removed);
+        saveState(); render(); toast("Objetivo restaurado");
+      });
+    });
+    return;
+  }
+  const editOpRef = t.getAttribute("data-edit-goal-op");
+  if (editOpRef) {
+    const [goalId, opId] = editOpRef.split("|");
+    const g = state.goals.find((x) => x.id === goalId);
+    const op = g && (g.ops || []).find((o) => o.id === opId);
+    if (!op) return;
+    resetGoalOpForm(); render();
+    $("goalOpId").value = editOpRef;
+    $("goalOpGoal").value = goalId; $("goalOpType").value = op.type;
+    $("goalOpAccount").value = op.accountId;
+    $("goalOpAmount").value = (op.cents / 100).toFixed(2);
+    $("goalOpDate").value = op.date;
+    $("goalOpSubmit").textContent = "Guardar cambios";
+    $("goalOpCancelEdit").hidden = false;
+    $("goalOpForm").scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  const delOpRef = t.getAttribute("data-delete-goal-op");
+  if (delOpRef) {
+    const [goalId, opId] = delOpRef.split("|");
+    const g = state.goals.find((x) => x.id === goalId);
+    const op = g && (g.ops || []).find((o) => o.id === opId);
+    if (!op) return;
+    confirmDelete("¿Eliminar esta operación del objetivo?", [
+      ["Objetivo", g.name], ["Tipo", op.type === "aporte" ? "Aportación" : "Retirada"],
+      ["Importe", fmt(op.cents)], ["Fecha", op.date], ["Cuenta", accountName(op.accountId)],
+    ]).then((ok) => {
+      if (!ok) return;
+      const removed = removeGoalOp(goalId, opId);
+      if (!removed) { toast("Esa operación ya no existe"); return; }
+      saveState(); render();
+      toast("Operación eliminada; saldos revertidos", () => {
+        if (restoreGoalOp(removed)) { saveState(); render(); toast("Operación restaurada"); }
+      });
+    });
+  }
 });
 
 /* Acciones de lista (borrar, editar, abonar, aportar) */
@@ -1353,7 +1691,6 @@ document.addEventListener("click", (e) => {
   if (del("data-delete-budget", "budgets")) return;
   if (del("data-delete-payment", "payments")) return;
   if (del("data-delete-debt", "debts")) return;
-  if (del("data-delete-goal", "goals")) return;
 
   const editId = t.getAttribute("data-edit-movement");
   if (editId) {
@@ -1386,17 +1723,7 @@ document.addEventListener("click", (e) => {
     saveState(); render(); toast(d.cents === 0 ? "¡Deuda saldada! 🎉" : "Abono registrado");
     return;
   }
-  const addGoalId = t.getAttribute("data-add-goal");
-  if (addGoalId) {
-    const g = state.goals.find((x) => x.id === addGoalId);
-    if (!g) return;
-    const raw = prompt("¿Cuánto aportas a «" + g.name + "»? (€)");
-    if (raw === null) return;
-    const cents = toCents(raw.replace(",", "."));
-    if (!cents || cents <= 0) { toast("Importe no válido"); return; }
-    g.savedCents += cents;
-    saveState(); render(); toast("Aporte registrado 💪");
-  }
+
 });
 
 
@@ -1572,7 +1899,7 @@ $("demoBtn").addEventListener("click", () => {
   state.budgets.push({ id: uid(), categoryId: (state.categories.find((c) => c.kind === "expense" && c.name === "Comida") || {}).id || "", limitCents: 30000 });
   state.payments.push({ id: uid(), name: "Ejemplo: alquiler", cents: 79000, day: 1 });
   state.debts.push({ id: uid(), name: "Ejemplo: tarjeta", cents: 25000 });
-  state.goals.push({ id: uid(), name: "Ejemplo: fondo de emergencia", targetCents: 100000, savedCents: 15000 });
+  state.goals.push({ id: uid(), name: "Ejemplo: fondo de emergencia", description: "Datos ficticios de ejemplo", targetCents: 100000, savedCents: 15000, deadline: "", kind: "emergencia", ops: [] });
   saveState(); render(); toast("Datos de ejemplo cargados (ficticios)");
 });
 $("wipeBtn").addEventListener("click", () => {
@@ -1584,6 +1911,7 @@ $("wipeBtn").addEventListener("click", () => {
 /* ---------- Arranque ---------- */
 $("movementDate").value = todayIso();
 $("transferDate").value = todayIso();
+$("goalOpDate").value = todayIso();
 applyTheme(localStorage.getItem(THEME_KEY) || "dark");
 render();
 

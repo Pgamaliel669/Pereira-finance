@@ -264,3 +264,22 @@ table{max-width:100%}
 .audit-table th:first-child,.audit-table td:first-child{min-width:124px;white-space:normal;overflow-wrap:break-word}
 .audit-table td:last-child{min-width:150px;white-space:normal;overflow-wrap:break-word}
 #intelligencePanel,#auditReport{overflow-wrap:break-word}
+
+/* Fase 3.2: objetivos y ahorro */
+.template-row{display:flex;flex-wrap:wrap;gap:.5rem}
+.template-row .btn{min-height:48px;flex:1 1 140px}
+.goal-card{min-width:0;max-width:100%}
+.goal-head{display:flex;justify-content:space-between;gap:1rem;align-items:flex-start;flex-wrap:wrap}
+.goal-head>div{min-width:0;flex:1}
+.goal-head small{display:block;opacity:.8;line-height:1.45;overflow-wrap:break-word}
+.goal-pct{font-size:1.4rem;font-weight:800;color:var(--gold,#c5a46d)}
+.goal-done{color:#17a673;font-size:.85rem;font-weight:700}
+.goal-bar{height:12px;margin:.6rem 0}
+.goal-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.goal-actions .btn{min-height:44px}
+.goal-history{margin-top:.7rem}
+.goal-history summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--gold,#c5a46d);font-weight:700}
+.goal-op{flex-wrap:wrap}
+.goal-emergency-row{margin-top:.7rem;display:grid;gap:.25rem}
+.goal-emergency-row span{overflow-wrap:break-word}
+#screen-ahorro .item,#screen-ahorro .card{min-width:0;max-width:100%}

@@ -41,7 +41,7 @@
   <button type="button" data-nav="presupuestos">Presupuestos</button>
   <button type="button" data-nav="pagos">Pagos</button>
   <button type="button" data-nav="deudas">Deudas</button>
-  <button type="button" data-nav="ahorro">Ahorro</button>
+  <button type="button" data-nav="ahorro">Objetivos y ahorro</button>
   <button type="button" data-nav="revision">Revisión financiera</button>
   <button type="button" data-nav="configuracion">Configuración</button>
 </nav>
@@ -306,24 +306,89 @@
     <div id="debtList" class="list"></div>
   </section>
 
-  <!-- ============ AHORRO ============ -->
-  <section class="screen" id="screen-ahorro" aria-label="Ahorro">
-    <h2 class="screen-title">Ahorro</h2>
+  <!-- ============ OBJETIVOS Y AHORRO (Fase 3.2) ============ -->
+  <section class="screen" id="screen-ahorro" aria-label="Objetivos y ahorro">
+    <h2 class="screen-title">Objetivos y ahorro</h2>
+    <p class="note">Aportar mueve dinero de tu cuenta al objetivo y retirar lo devuelve. No cuenta como gasto ni ingreso, y tu patrimonio no se duplica: cuentas + objetivos − deudas.</p>
+
     <article class="card panel">
-      <h3>Nueva meta de ahorro</h3>
+      <h3>Plantillas para empezar</h3>
+      <p class="note">Sin cantidades inventadas: tú pones el importe y el plazo.</p>
+      <div class="template-row">
+        <button class="btn ghost" type="button" data-goal-template="vivienda">Mi futura vivienda</button>
+        <button class="btn ghost" type="button" data-goal-template="emergencia">Fondo de emergencia familiar</button>
+        <button class="btn ghost" type="button" data-goal-template="personal">Objetivos personales</button>
+      </div>
+    </article>
+
+    <article class="card panel">
+      <h3 id="goalFormTitle">Nuevo objetivo</h3>
       <form id="goalForm" class="form">
-        <label>Meta
-          <input id="goalName" type="text" maxlength="60" placeholder="Ej.: fondo de emergencia, carnet A2" required>
+        <input id="goalId" type="hidden">
+        <input id="goalKind" type="hidden" value="personal">
+        <label>Nombre
+          <input id="goalName" type="text" maxlength="60" placeholder="Ej.: Mi futura vivienda" required>
         </label>
-        <label>Objetivo (€)
+        <label>Descripción (opcional)
+          <input id="goalDescription" type="text" maxlength="160" placeholder="Para qué es este objetivo">
+        </label>
+        <label>Importe objetivo (€)
           <input id="goalTarget" type="number" min="0.01" step="0.01" inputmode="decimal" required>
         </label>
-        <label>Ya ahorrado (€)
-          <input id="goalSaved" type="number" min="0" step="0.01" inputmode="decimal" value="0" required>
+        <label>Fecha límite (opcional)
+          <input id="goalDeadline" type="date">
         </label>
-        <button class="btn primary" type="submit">Añadir meta</button>
+        <label>Ya ahorrado (€)
+          <input id="goalSaved" type="number" min="0" step="0.01" inputmode="decimal" value="0">
+        </label>
+        <div class="form-actions">
+          <button class="btn primary" type="submit" id="goalSubmit">Crear objetivo</button>
+          <button class="btn ghost" type="button" id="goalCancelEdit" hidden>Cancelar edición</button>
+        </div>
       </form>
     </article>
+
+    <article class="card panel">
+      <h3>Aportar o retirar</h3>
+      <form id="goalOpForm" class="form">
+        <input id="goalOpId" type="hidden">
+        <label>Objetivo
+          <select id="goalOpGoal"></select>
+        </label>
+        <label>Tipo
+          <select id="goalOpType">
+            <option value="aporte">Aportación (sale de la cuenta)</option>
+            <option value="retiro">Retirada (vuelve a la cuenta)</option>
+          </select>
+        </label>
+        <label>Cuenta
+          <select id="goalOpAccount"></select>
+        </label>
+        <label>Importe (€)
+          <input id="goalOpAmount" type="number" min="0.01" step="0.01" inputmode="decimal" required>
+        </label>
+        <label>Fecha
+          <input id="goalOpDate" type="date">
+        </label>
+        <div class="form-actions">
+          <button class="btn primary" type="submit" id="goalOpSubmit">Registrar operación</button>
+          <button class="btn ghost" type="button" id="goalOpCancelEdit" hidden>Cancelar edición</button>
+        </div>
+      </form>
+      <p class="note" id="goalOpHint">Crea primero una cuenta y un objetivo para poder aportar.</p>
+    </article>
+
+    <article class="card panel">
+      <h3>Fondo de emergencia familiar</h3>
+      <div id="emergencyPanel" aria-live="polite"></div>
+      <form id="emergencyForm" class="form">
+        <label>Gastos esenciales mensuales (€)
+          <input id="emergencyEssentials" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Alquiler, comida, luz… lo que tú calcules">
+        </label>
+        <button class="btn primary" type="submit">Guardar gastos esenciales</button>
+      </form>
+    </article>
+
     <div id="goalList" class="list"></div>
   </section>
 
