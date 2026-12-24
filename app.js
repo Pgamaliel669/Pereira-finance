@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================
-   PEREIRA FINANCE — Personal Finance Manager (Fase 1)
+   PEREIRA FINANCE — Personal Finance Manager (Fase 2, Módulos 1-6)
    Finanzas personales 100% manuales.
    - Datos solo en este navegador (localStorage).
    - Sin conexión bancaria, sin IBAN, sin tarjetas, sin claves.
@@ -13,9 +13,22 @@ const STORAGE_KEY = "pereira-finance-v1";
 const THEME_KEY = "pereira-finance-theme";
 
 /* ---------- Estado ---------- */
-function emptyState() {
-  return { movements: [], accounts: [], budgets: [], payments: [], debts: [], goals: [] };
+const CATEGORY_COLORS = ["#17a673", "#c5a46d", "#2f80ed", "#e5534b", "#9b51e0", "#e8a33d", "#00b8a9", "#8995a5"];
+const NO_CATEGORY = "Sin categoría";
+const NO_CATEGORY_COLOR = "#8995a5";
+/* Categorías base que ya usaba la v1: se siembran una sola vez como editables */
+function baseCategories() {
+  const exp = [["Comida",0],["Casa",1],["Transporte",2],["Familia",4],["Salud",3],["Suscripciones",5],["Deudas",6],["Otros",7]];
+  const inc = [["Trabajo",0],["Otros",7]];
+  return [
+    ...exp.map(([name,i]) => ({ id: "base-exp-" + name.toLowerCase(), name, kind: "expense", color: CATEGORY_COLORS[i] })),
+    ...inc.map(([name,i]) => ({ id: "base-inc-" + name.toLowerCase(), name, kind: "income", color: CATEGORY_COLORS[i] })),
+  ];
 }
+function emptyState() {
+  return { movements: [], accounts: [], budgets: [], payments: [], debts: [], goals: [], categories: baseCategories(), transfers: [] };
+}
+function normName(v) { return String(v||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
 /* Sanea cualquier estado (guardado o importado): descarta elementos
    corruptos o incompletos para que nunca rompan la app. */
 function sanitizeState(p) {
@@ -24,18 +37,47 @@ function sanitizeState(p) {
   const num = (v) => (Number.isFinite(v) ? Math.round(v) : null);
   const str = (v, max) => (typeof v === "string" ? v.slice(0, max || 120) : "");
   const id = (v) => (typeof v === "string" && v ? v : uid());
-  if (Array.isArray(p.movements)) s.movements = p.movements.filter((m) => m && typeof m === "object")
-    .map((m) => ({ id: id(m.id), type: m.type === "ingreso" ? "ingreso" : "gasto",
-      concept: str(m.concept, 80), category: str(m.category, 40) || "Otros",
-      accountId: str(m.accountId, 60), cents: num(m.cents),
-      date: /^\d{4}-\d{2}-\d{2}$/.test(m.date || "") ? m.date : todayIso() }))
-    .filter((m) => m.cents !== null && m.cents > 0 && m.concept);
+  /* Categorías: si la copia es v1 (sin categories) se siembran las base */
+  if (Array.isArray(p.categories)) {
+    const seen = new Set();
+    s.categories = p.categories.filter((c) => c && typeof c === "object")
+      .map((c) => ({ id: id(c.id), name: str(c.name, 40).trim(),
+        kind: c.kind === "income" ? "income" : "expense",
+        color: CATEGORY_COLORS.includes(c.color) ? c.color : CATEGORY_COLORS[0] }))
+      .filter((c) => { if (!c.name) return false;
+        const k = c.kind + "|" + normName(c.name); if (seen.has(k)) return false; seen.add(k); return true; });
+  }
+  const resolveCat = (catId, catName, kind) => {
+    const byId = s.categories.find((c) => c.id === catId && c.kind === kind);
+    if (byId) return byId.id;
+    const byName = s.categories.find((c) => c.kind === kind && normName(c.name) === normName(catName));
+    return byName ? byName.id : "";
+  };
   if (Array.isArray(p.accounts)) s.accounts = p.accounts.filter((a) => a && typeof a === "object")
     .map((a) => ({ id: id(a.id), name: str(a.name, 60), cents: num(a.cents) }))
     .filter((a) => a.cents !== null && a.name);
+  if (Array.isArray(p.movements)) s.movements = p.movements.filter((m) => m && typeof m === "object")
+    .map((m) => ({ id: id(m.id), type: m.type === "ingreso" ? "ingreso" : "gasto",
+      concept: str(m.concept, 80),
+      categoryId: resolveCat(str(m.categoryId, 60), str(m.category, 40), m.type === "ingreso" ? "income" : "expense"),
+      accountId: str(m.accountId, 60), cents: num(m.cents),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(m.date || "") ? m.date : todayIso() }))
+    .filter((m) => m.cents !== null && m.cents > 0 && m.concept);
+  /* Transferencias (Fase 2, Módulo 2): copias anteriores no las traen -> [] */
+  if (Array.isArray(p.transfers)) {
+    /* Se conservan aunque falte una cuenta (p. ej. borrada): nunca perder
+       registros en silencio; la validación de saldos lo marca como error. */
+    s.transfers = p.transfers.filter((t) => t && typeof t === "object")
+      .map((t) => ({ id: id(t.id), fromAccountId: str(t.fromAccountId, 60), toAccountId: str(t.toAccountId, 60),
+        concept: str(t.concept, 80).trim() || "Transferencia", cents: num(t.cents),
+        date: /^\d{4}-\d{2}-\d{2}$/.test(t.date || "") ? t.date : todayIso() }))
+      .filter((t) => t.cents !== null && t.cents > 0 && t.fromAccountId !== t.toAccountId);
+  }
   if (Array.isArray(p.budgets)) s.budgets = p.budgets.filter((b) => b && typeof b === "object")
-    .map((b) => ({ id: id(b.id), category: str(b.category, 40), limitCents: num(b.limitCents) }))
-    .filter((b) => b.limitCents !== null && b.limitCents > 0 && b.category);
+    .map((b) => ({ id: id(b.id),
+      categoryId: resolveCat(str(b.categoryId, 60), str(b.category, 40), "expense"),
+      limitCents: num(b.limitCents) }))
+    .filter((b) => b.limitCents !== null && b.limitCents > 0);
   if (Array.isArray(p.payments)) s.payments = p.payments.filter((x) => x && typeof x === "object")
     .map((x) => ({ id: id(x.id), name: str(x.name, 60), cents: num(x.cents),
       day: Math.min(31, Math.max(1, Math.round(Number(x.day)) || 1)) }))
@@ -71,10 +113,63 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 function $(id) { return document.getElementById(id); }
-function toast(msg) {
+let toastTimer = null, toastUndoFn = null;
+function toast(msg, undoFn) {
   const t = $("toast");
-  t.textContent = msg; t.hidden = false;
-  setTimeout(() => { t.hidden = true; }, 2600);
+  $("toastMsg").textContent = msg;
+  toastUndoFn = undoFn || null;
+  $("toastUndo").hidden = !undoFn;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; toastUndoFn = null; }, undoFn ? 7000 : 2600);
+}
+/* Confirmación propia accesible antes de eliminar (Fase 2, Módulo 4) */
+function confirmDelete(title, rows) {
+  return new Promise((resolve) => {
+    const dlg = $("confirmDialog");
+    $("confirmTitle").textContent = title;
+    $("confirmDetails").innerHTML = rows.map(([k, v]) =>
+      `<div><span>${escapeHtml(k)}</span><strong>${escapeHtml(v)}</strong></div>`).join("");
+    if (typeof dlg.showModal !== "function") {
+      resolve(confirm(title + "\n" + rows.map(([k, v]) => k + ": " + v).join("\n")));
+      return;
+    }
+    const done = (val) => { cleanup(); if (dlg.open) dlg.close(); resolve(val); };
+    const onOk = () => done(true), onCancel = () => done(false);
+    const onClose = () => { cleanup(); resolve(false); };
+    function cleanup() {
+      $("confirmOk").removeEventListener("click", onOk);
+      $("confirmCancel").removeEventListener("click", onCancel);
+      dlg.removeEventListener("close", onClose);
+    }
+    $("confirmOk").addEventListener("click", onOk);
+    $("confirmCancel").addEventListener("click", onCancel);
+    dlg.addEventListener("close", onClose);
+    dlg.showModal();
+    $("confirmCancel").focus();
+  });
+}
+$("toastUndo").addEventListener("click", () => {
+  const fn = toastUndoFn; toastUndoFn = null;
+  $("toast").hidden = true; clearTimeout(toastTimer);
+  if (fn) fn();
+});
+/* Guardia anti doble pulsación: un envío cada vez por formulario */
+function createSubmitGuard() {
+  let busy = false;
+  return { tryBegin() { if (busy) return false; busy = true; return true; },
+           end() { busy = false; }, get busy() { return busy; } };
+}
+const formGuards = {};
+function beginSubmit(form) {
+  const guard = formGuards[form.id] || (formGuards[form.id] = createSubmitGuard());
+  if (!guard.tryBegin()) return false;
+  form.querySelectorAll('button[type="submit"]').forEach((b) => { b.disabled = true; });
+  setTimeout(() => {
+    guard.end();
+    form.querySelectorAll('button[type="submit"]').forEach((b) => { b.disabled = false; });
+  }, 700);
+  return true;
 }
 
 /* ---------- Fechas ---------- */
@@ -109,6 +204,16 @@ function accountName(id) {
   const a = state.accounts.find((x) => x.id === id);
   return a ? a.name : "Sin cuenta";
 }
+function categoryOf(id) { return state.categories.find((c) => c.id === id) || null; }
+function categoryName(id) { const c = categoryOf(id); return c ? c.name : NO_CATEGORY; }
+function categoryColor(id) { const c = categoryOf(id); return c ? c.color : NO_CATEGORY_COLOR; }
+function categoriesOfKind(kind) { return state.categories.filter((c) => c.kind === kind); }
+function fillCategorySelect(sel, kind, includeNone) {
+  const current = sel.value;
+  sel.innerHTML = (includeNone ? `<option value="">${NO_CATEGORY}</option>` : "") +
+    categoriesOfKind(kind).map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
+  if ([...sel.options].some((o) => o.value === current)) sel.value = current;
+}
 
 /* ---------- Navegación entre pantallas ---------- */
 function showScreen(name) {
@@ -122,6 +227,7 @@ function showScreen(name) {
   $("menuToggle").setAttribute("aria-expanded", "false");
   window.scrollTo({ top: 0, behavior: "smooth" });
   if (name === "dashboard") drawChart();
+  if (name === "revision") renderAudit();
 }
 document.addEventListener("click", (e) => {
   const nav = e.target.closest("[data-nav]");
@@ -207,7 +313,7 @@ function movementItem(m, withActions) {
        </span>` : "";
   return `<div class="item">
     <div><strong>${escapeHtml(m.concept)}</strong>
-    <small>${escapeHtml(m.category)} · ${escapeHtml(m.date)} · ${escapeHtml(accountName(m.accountId))}</small></div>
+    <small>${escapeHtml(categoryName(m.categoryId))} · ${escapeHtml(m.date)} · ${escapeHtml(accountName(m.accountId))}</small></div>
     <span class="amount ${cls}">${sign}${fmt(m.cents)}</span>${actions}
   </div>`;
 }
@@ -232,24 +338,25 @@ function render() {
 
   /* Gastos por categoría */
   const byCat = {};
-  list.filter((m) => m.type === "gasto").forEach((m) => { byCat[m.category] = (byCat[m.category] || 0) + m.cents; });
+  list.filter((m) => m.type === "gasto").forEach((m) => { const k = m.categoryId || ""; byCat[k] = (byCat[k] || 0) + m.cents; });
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
   $("categoryBreakdown").innerHTML = cats.length === 0
     ? emptyMsg("Aún no hay gastos este mes. Cuando registres uno, aquí verás en qué categorías se va tu dinero.")
-    : cats.map(([cat, cents]) => `
-        <div class="cat-row"><span>${escapeHtml(cat)}</span><strong>${fmt(cents)}</strong>
-        <div class="bar"><div style="width:${expense ? Math.round((cents / expense) * 100) : 0}%"></div></div></div>`).join("");
+    : cats.map(([catId, cents]) => `
+        <div class="cat-row"><span><span class="cat-dot" style="background:${categoryColor(catId)}" aria-hidden="true"></span>${escapeHtml(categoryName(catId))}</span><strong>${fmt(cents)}</strong>
+        <div class="bar"><div style="width:${expense ? Math.round((cents / expense) * 100) : 0}%;background:${categoryColor(catId)}"></div></div></div>`).join("");
 
   /* Últimos movimientos y próximos pagos */
-  const recent = [...state.movements].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
-  $("recentMovements").innerHTML = recent.length ? recent.map((m) => movementItem(m, false)).join("")
+  const recent = historyItems(false).slice(0, 5);
+  $("recentMovements").innerHTML = recent.length ? recent.map((x) => x.html).join("")
     : emptyMsg("Todavía no hay movimientos. Añade el primero en Movimientos.");
   $("upcomingPayments").innerHTML = upcomingPaymentsHtml(3);
 
-  /* Movimientos */
-  const all = [...state.movements].sort((a, b) => b.date.localeCompare(a.date));
-  $("movementList").innerHTML = all.length ? all.map((m) => movementItem(m, true)).join("")
-    : emptyMsg("Sin movimientos. Registra tu primer ingreso o gasto arriba.");
+  /* Movimientos: historial con buscador y filtros (solo vista) */
+  fillFilterSelects();
+  renderHistory();
+  fillDetailSelects();
+  renderDetail();
 
   /* Selector de cuenta del formulario */
   const sel = $("movementAccount");
@@ -257,6 +364,16 @@ function render() {
   sel.innerHTML = '<option value="">Sin cuenta</option>' +
     state.accounts.map((a) => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join("");
   sel.value = current;
+
+
+  /* Selectores de transferencia */
+  ["transferFrom", "transferTo"].forEach((idSel) => {
+    const s2 = $(idSel); const cur = s2.value;
+    s2.innerHTML = '<option value="">Elige cuenta</option>' +
+      state.accounts.map((a) => `<option value="${a.id}">${escapeHtml(a.name)} (${fmt(a.cents)})</option>`).join("");
+    if ([...s2.options].some((o) => o.value === cur)) s2.value = cur;
+  });
+  $("transferHint").hidden = state.accounts.length >= 2;
 
   /* Cuentas */
   $("accountList").innerHTML = state.accounts.length ? state.accounts.map((a) => `
@@ -267,11 +384,11 @@ function render() {
 
   /* Presupuestos con alerta */
   $("budgetList").innerHTML = state.budgets.length ? state.budgets.map((b) => {
-    const spent = byCat[b.category] || 0;
+    const spent = byCat[b.categoryId || ""] || 0;
     const pct = b.limitCents ? Math.round((spent / b.limitCents) * 100) : 0;
     const over = spent > b.limitCents;
     return `<div class="item"><div style="flex:1;min-width:200px">
-      <strong>${escapeHtml(b.category)}</strong>
+      <strong><span class="cat-dot" style="background:${categoryColor(b.categoryId)}" aria-hidden="true"></span>${escapeHtml(categoryName(b.categoryId))}</strong>
       <small>${fmt(spent)} de ${fmt(b.limitCents)} (${pct}%)</small>
       <div class="bar${over ? " over" : ""}"><div style="width:${Math.min(pct, 100)}%"></div></div>
       ${over ? `<small class="alert">⚠ Presupuesto superado por ${fmt(spent - b.limitCents)}</small>` : ""}
@@ -306,6 +423,9 @@ function render() {
       </span></div>`;
   }).join("") : emptyMsg("Sin metas de ahorro. Crea la primera: fondo de emergencia, carnet A2…");
 
+  fillCategorySelect($("movementCategory"), $("movementType").value === "ingreso" ? "income" : "expense", true);
+  fillCategorySelect($("budgetCategory"), "expense", true);
+  renderCategories();
   renderReview(income, expense);
   drawChart();
 }
@@ -353,32 +473,515 @@ function renderReview(income, expense) {
     <tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Balance</th></tr>${rows}</table>`;
 }
 
+/* ---------- Validación integral de saldos (Fase 2, Módulo 6) ----------
+   Auditoría de SOLO LECTURA: no muta estado ni localStorage y nunca
+   corrige nada. Las cuentas pueden nacer con saldo inicial manual, así
+   que saldo registrado − flujo de movimientos/transferencias se informa
+   como «saldo inicial manual / diferencia explicable», no como error. */
+function auditBalances(s, today) {
+  s = s || state; today = today || todayIso();
+  const passed = [], warnings = [], errors = [];
+  const accounts = s.accounts || [], movements = s.movements || [], transfers = s.transfers || [];
+  const categories = s.categories || [], debts = s.debts || [], goals = s.goals || [];
+  const accIds = new Set(accounts.map((a) => a.id));
+  const catById = new Map(categories.map((c) => [c.id, c]));
+  const validDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "") &&
+    !Number.isNaN(Date.parse(d + "T00:00:00")) &&
+    new Date(d + "T00:00:00").toISOString().slice(0, 10) === d;
+  const badAmount = (v) => !Number.isFinite(v) || !Number.isInteger(v) || v <= 0;
+
+  /* IDs duplicados en cada colección */
+  [["cuentas", accounts], ["movimientos", movements], ["transferencias", transfers], ["categorías", categories]]
+    .forEach(([label, list]) => {
+      const seen = new Set(), dup = new Set();
+      list.forEach((x) => { if (seen.has(x.id)) dup.add(x.id); seen.add(x.id); });
+      if (dup.size) errors.push(`Hay ${dup.size} identificador(es) duplicado(s) en ${label}.`);
+    });
+
+  /* Movimientos: referencias, importes, fechas, completitud */
+  let noAccount = 0, noCategory = 0;
+  movements.forEach((m) => {
+    const label = `Movimiento «${m.concept || "(sin concepto)"}» (${m.date || "sin fecha"})`;
+    if (!m.concept || !String(m.concept).trim()) errors.push(`${label}: falta el concepto.`);
+    if (badAmount(m.cents)) errors.push(`${label}: importe no válido (${m.cents}).`);
+    if (!validDate(m.date)) errors.push(`${label}: fecha no válida.`);
+    else if (m.date > today) warnings.push(`${label}: fecha futura (${m.date}); comprueba que es intencionada.`);
+    if (m.accountId && !accIds.has(m.accountId)) errors.push(`${label}: la cuenta indicada ya no existe.`);
+    if (!m.accountId) noAccount++;
+    if (m.categoryId) {
+      const cat = catById.get(m.categoryId);
+      if (!cat) errors.push(`${label}: la categoría indicada ya no existe.`);
+      else if (cat.kind !== (m.type === "ingreso" ? "income" : "expense"))
+        errors.push(`${label}: la categoría «${cat.name}» no es del tipo del movimiento.`);
+    } else noCategory++;
+  });
+  if (noAccount) warnings.push(`${noAccount} movimiento(s) sin cuenta: cuentan en ingresos/gastos, pero no mueven ningún saldo.`);
+  if (noCategory) warnings.push(`${noCategory} movimiento(s) sin categoría.`);
+
+  /* Duplicados sospechosos: mismo concepto, importe, fecha y cuenta */
+  const dupKey = new Map();
+  movements.forEach((m) => {
+    const k = [m.type, normName(m.concept), m.cents, m.date, m.accountId || ""].join("|");
+    dupKey.set(k, (dupKey.get(k) || 0) + 1);
+  });
+  const dupGroups = [...dupKey.entries()].filter(([, n]) => n > 1);
+  dupGroups.forEach(([k, n]) => {
+    const m = movements.find((x) => [x.type, normName(x.concept), x.cents, x.date, x.accountId || ""].join("|") === k);
+    warnings.push(`Posible duplicado: «${m.concept}» ${fmt(m.cents)} el ${m.date} aparece ${n} veces. Si fue intencionado, ignora este aviso.`);
+  });
+  if (!dupGroups.length && movements.length) passed.push("Sin movimientos duplicados sospechosos.");
+
+  /* Transferencias: referencias, importe y efecto neto cero */
+  let transferNet = 0;
+  transfers.forEach((t) => {
+    const label = `Transferencia «${t.concept || "(sin concepto)"}» (${t.date || "sin fecha"})`;
+    if (badAmount(t.cents)) errors.push(`${label}: importe no válido (${t.cents}).`);
+    if (!validDate(t.date)) errors.push(`${label}: fecha no válida.`);
+    else if (t.date > today) warnings.push(`${label}: fecha futura (${t.date}).`);
+    if (!accIds.has(t.fromAccountId)) errors.push(`${label}: la cuenta de origen ya no existe.`);
+    if (!accIds.has(t.toAccountId)) errors.push(`${label}: la cuenta de destino ya no existe.`);
+    if (t.fromAccountId && t.fromAccountId === t.toAccountId) errors.push(`${label}: origen y destino son la misma cuenta.`);
+    if (accIds.has(t.fromAccountId) && accIds.has(t.toAccountId) && t.fromAccountId !== t.toAccountId && !badAmount(t.cents))
+      transferNet += -t.cents + t.cents;
+  });
+  if (transfers.length && transferNet === 0 &&
+      !errors.some((e) => e.startsWith("Transferencia")))
+    passed.push(`Las ${transfers.length} transferencia(s) descuentan de origen y suman a destino: efecto neto entre cuentas 0,00 €.`);
+
+  /* Por cuenta: saldo registrado vs flujo reconstruido */
+  const accountRows = accounts.map((a) => {
+    let flow = 0;
+    movements.forEach((m) => { if (m.accountId === a.id && !badAmount(m.cents)) flow += m.type === "ingreso" ? m.cents : -m.cents; });
+    transfers.forEach((t) => {
+      if (badAmount(t.cents)) return;
+      if (t.fromAccountId === a.id) flow -= t.cents;
+      if (t.toAccountId === a.id) flow += t.cents;
+    });
+    const impliedInitial = a.cents - flow;
+    if (!Number.isFinite(a.cents) || !Number.isInteger(a.cents))
+      errors.push(`Cuenta «${a.name}»: saldo no válido (${a.cents}).`);
+    if (a.cents < 0) warnings.push(`Cuenta «${a.name}» en negativo (${fmt(a.cents)}). Puede ser real; solo es un aviso.`);
+    if (impliedInitial !== 0)
+      warnings.push(`Cuenta «${a.name}»: saldo ${fmt(a.cents)}; movimientos y transferencias explican ${fmt(flow)}. La diferencia de ${fmt(impliedInitial)} es el saldo inicial manual / diferencia explicable con el que nació la cuenta, no un error.`);
+    else passed.push(`Cuenta «${a.name}»: saldo ${fmt(a.cents)} explicado por completo por sus movimientos y transferencias.`);
+    return { id: a.id, name: a.name, balanceCents: a.cents, flowCents: flow, impliedInitialCents: impliedInitial };
+  });
+  if (!accounts.length) warnings.push("Todavía no hay cuentas: crea una para que los movimientos muevan saldos.");
+
+  /* Coherencia de totales del panel e historial */
+  const accountsTotal = accounts.reduce((sum, a) => sum + (Number.isFinite(a.cents) ? a.cents : 0), 0);
+  const goalsSaved = goals.reduce((sum, g) => sum + (g.savedCents || 0), 0);
+  const debtsTotal = debts.reduce((sum, d) => sum + (d.cents || 0), 0);
+  const netWorth = accountsTotal + goalsSaved - debtsTotal;
+  passed.push(`Saldo total de cuentas ${fmt(accountsTotal)} = suma de los saldos de cada cuenta.`);
+  passed.push(`Patrimonio neto ${fmt(netWorth)} = cuentas ${fmt(accountsTotal)} + metas ${fmt(goalsSaved)} − deudas ${fmt(debtsTotal)}.`);
+  const key = today.slice(0, 7);
+  const month = movements.filter((m) => validDate(m.date) && m.date.slice(0, 7) === key && !badAmount(m.cents));
+  const monthIncome = month.filter((m) => m.type === "ingreso").reduce((sum, m) => sum + m.cents, 0);
+  const monthExpense = month.filter((m) => m.type === "gasto").reduce((sum, m) => sum + m.cents, 0);
+  passed.push(`Mes actual: ingresos ${fmt(monthIncome)} y gastos ${fmt(monthExpense)} coinciden con la suma de movimientos del mes; las transferencias no cuentan como ingreso ni gasto.`);
+  goals.forEach((g) => { if (g.savedCents > g.targetCents) warnings.push(`Meta «${g.name}»: ahorrado (${fmt(g.savedCents)}) supera el objetivo (${fmt(g.targetCents)}).`); });
+  debts.forEach((d) => { if (badAmount(d.cents)) errors.push(`Deuda «${d.name}»: importe no válido.`); });
+
+  return { passed, warnings, errors, accounts: accountRows,
+    totals: { accountsTotal, goalsSaved, debtsTotal, netWorth, monthIncome, monthExpense, transferNet } };
+}
+function renderAudit() {
+  const r = auditBalances();
+  const list = (items, cls, icon) => items.length
+    ? `<ul class="audit-list ${cls}">${items.map((x) => `<li>${icon} ${escapeHtml(x)}</li>`).join("")}</ul>` : "";
+  const rows = r.accounts.length ? `<table class="audit-table">
+      <tr><th>Cuenta</th><th>Saldo</th><th>Flujo registrado</th><th>Saldo inicial explicable</th></tr>
+      ${r.accounts.map((a) => `<tr><td>${escapeHtml(a.name)}</td><td>${fmt(a.balanceCents)}</td><td>${fmt(a.flowCents)}</td><td>${fmt(a.impliedInitialCents)}</td></tr>`).join("")}
+    </table>` : "";
+  $("auditReport").innerHTML = `
+    <p class="audit-summary"><strong>${r.passed.length}</strong> comprobación(es) superada(s) ·
+      <strong>${r.warnings.length}</strong> advertencia(s) · <strong>${r.errors.length}</strong> error(es)</p>
+    ${rows}
+    ${r.errors.length ? `<h4 class="audit-head error">Errores</h4>${list(r.errors, "error", "✕")}` : ""}
+    ${r.warnings.length ? `<h4 class="audit-head warning">Advertencias</h4>${list(r.warnings, "warning", "⚠")}` : ""}
+    <h4 class="audit-head ok">Comprobaciones superadas</h4>${list(r.passed, "ok", "✓")}
+    <p class="note">Esta auditoría es de solo lectura: no ha modificado ningún dato ni saldo, y no corrige nada automáticamente.
+    ${r.errors.length ? "Si quieres reparar un error, edita o elimina la operación indicada desde Movimientos; antes de hacerlo verás el detalle y podrás deshacer." : "No hace falta ninguna reparación."}</p>`;
+}
+
 /* Ajusta el saldo de la cuenta de un movimiento (signo +1 aplica, -1 deshace) */
 function adjustAccount(m, sign) {
   const acc = state.accounts.find((a) => a.id === m.accountId);
   if (acc) acc.cents += sign * (m.type === "ingreso" ? m.cents : -m.cents);
 }
 
+
+/* Borrado y restauración exactos (Fase 2, Módulo 4): deshacer devuelve
+   el registro en su posición y los saldos como estaban. */
+function removeMovement(id) {
+  const index = state.movements.findIndex((x) => x.id === id);
+  if (index < 0) return null;
+  const [record] = state.movements.splice(index, 1);
+  adjustAccount(record, -1);
+  return { record, index };
+}
+function restoreMovement(removed) {
+  if (!removed || state.movements.some((x) => x.id === removed.record.id)) return false;
+  state.movements.splice(Math.min(removed.index, state.movements.length), 0, removed.record);
+  adjustAccount(removed.record, 1);
+  return true;
+}
+function editMovementRecord(m, data) {
+  adjustAccount(m, -1); Object.assign(m, data); adjustAccount(m, 1);
+}
+function removeTransfer(id) {
+  const index = state.transfers.findIndex((x) => x.id === id);
+  if (index < 0) return null;
+  const [record] = state.transfers.splice(index, 1);
+  adjustTransfer(record, -1);
+  return { record, index };
+}
+function restoreTransfer(removed) {
+  if (!removed || state.transfers.some((x) => x.id === removed.record.id)) return false;
+  state.transfers.splice(Math.min(removed.index, state.transfers.length), 0, removed.record);
+  adjustTransfer(removed.record, 1);
+  return true;
+}
+function editTransferRecord(t, data) {
+  adjustTransfer(t, -1); Object.assign(t, data); adjustTransfer(t, 1);
+}
+
+/* ---------- Transferencias entre cuentas (Fase 2, Módulo 2) ----------
+   Colección propia: NO son ingresos ni gastos, así dashboard, gráfico,
+   presupuestos y revisión las ignoran sin tocar sus cálculos. */
+function adjustTransfer(t, sign) {
+  const from = state.accounts.find((a) => a.id === t.fromAccountId);
+  const to = state.accounts.find((a) => a.id === t.toAccountId);
+  if (from) from.cents -= sign * t.cents;
+  if (to) to.cents += sign * t.cents;
+}
+function validateTransfer(data) {
+  if (!data.cents || data.cents <= 0) return "El importe debe ser mayor que 0";
+  if (!data.fromAccountId || !data.toAccountId) return "Elige cuenta de origen y de destino";
+  if (data.fromAccountId === data.toAccountId) return "La cuenta de origen y la de destino no pueden ser la misma";
+  if (!state.accounts.some((a) => a.id === data.fromAccountId) ||
+      !state.accounts.some((a) => a.id === data.toAccountId)) return "Una de las cuentas ya no existe";
+  return null;
+}
+function transferItem(t, withActions) {
+  const actions = withActions
+    ? `<span class="item-actions">
+         <button class="btn ghost small" type="button" data-edit-transfer="${t.id}">Editar</button>
+         <button class="btn ghost small" type="button" data-delete-transfer="${t.id}">Borrar</button>
+       </span>` : "";
+  return `<div class="item transfer-item">
+    <div><strong><span class="transfer-icon" aria-hidden="true">⇄</span> ${escapeHtml(t.concept)}</strong>
+    <small>Transferencia ${escapeHtml(accountName(t.fromAccountId))} → ${escapeHtml(accountName(t.toAccountId))} · ${escapeHtml(t.date)}</small></div>
+    <span class="amount transfer">${fmt(t.cents)}</span>${actions}
+  </div>`;
+}
+/* Historial unificado: movimientos + transferencias por fecha */
+function historyItems(withActions) {
+  const items = [
+    ...state.movements.map((m) => ({ kind: m.type, date: m.date, cents: m.cents, concept: m.concept,
+      categoryId: m.categoryId || "", accountIds: m.accountId ? [m.accountId] : [], html: movementItem(m, withActions) })),
+    ...state.transfers.map((t) => ({ kind: "transferencia", date: t.date, cents: t.cents, concept: t.concept,
+      categoryId: null, accountIds: [t.fromAccountId, t.toAccountId], html: transferItem(t, withActions) })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
+  return items;
+}
+
+/* ---------- Buscador y filtros (Fase 2, Módulo 3) ----------
+   Solo vista: nunca modifican estado ni saldos, no se guardan. */
+function normalizeText(s) {
+  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+function applyFilters(items, f) {
+  const q = normalizeText(f.search).trim();
+  return items.filter((x) => {
+    if (q && !normalizeText(x.concept).includes(q)) return false;
+    if (f.type && x.kind !== f.type) return false;
+    if (f.categoryId !== "__all" && x.categoryId !== f.categoryId) return false;
+    if (f.accountId === "" && x.accountIds.length !== 0) return false;
+    if (f.accountId !== "__all" && f.accountId !== "" && !x.accountIds.includes(f.accountId)) return false;
+    if (f.from && x.date < f.from) return false;
+    if (f.to && x.date > f.to) return false;
+    if (f.minCents !== null && x.cents < f.minCents) return false;
+    if (f.maxCents !== null && x.cents > f.maxCents) return false;
+    return true;
+  });
+}
+function filterTotals(items) {
+  const t = { count: items.length, income: 0, expense: 0, transfers: 0, transferCents: 0 };
+  items.forEach((x) => {
+    if (x.kind === "ingreso") t.income += x.cents;
+    else if (x.kind === "gasto") t.expense += x.cents;
+    else { t.transfers += 1; t.transferCents += x.cents; }
+  });
+  t.net = t.income - t.expense;
+  return t;
+}
+function currentFilters() {
+  const min = $("filterMin").value, max = $("filterMax").value;
+  return {
+    search: $("filterSearch").value, type: $("filterType").value,
+    categoryId: $("filterCategory").value, accountId: $("filterAccount").value,
+    from: $("filterFrom").value, to: $("filterTo").value,
+    minCents: min === "" ? null : toCents(min),
+    maxCents: max === "" ? null : toCents(max),
+  };
+}
+function filtersActive(f) {
+  return !!(f.search.trim() || f.type || f.categoryId !== "__all" || f.accountId !== "__all" ||
+    f.from || f.to || f.minCents !== null || f.maxCents !== null);
+}
+function renderHistory() {
+  const all = historyItems(true);
+  const f = currentFilters();
+  const shown = applyFilters(all, f);
+  const t = filterTotals(shown);
+  $("filterSummary").innerHTML = all.length === 0 ? "" :
+    `<strong>${t.count}</strong> de ${all.length} · Ingresos <span class="income">${fmt(t.income)}</span>` +
+    ` · Gastos <span class="expense">${fmt(t.expense)}</span> · Neto <strong>${fmt(t.net)}</strong>` +
+    (t.transfers ? ` · Transferencias ${t.transfers} (${fmt(t.transferCents)})` : "");
+  $("movementList").innerHTML = shown.length ? shown.map((x) => x.html).join("")
+    : all.length === 0 ? emptyMsg("Sin movimientos. Registra tu primer ingreso o gasto arriba.")
+    : emptyMsg("Ningún movimiento coincide con la búsqueda o los filtros. Prueba a limpiarlos.");
+}
+function fillFilterSelects() {
+  const cat = $("filterCategory"), curCat = cat.value;
+  cat.innerHTML = '<option value="__all">Todas</option><option value="">Sin categoría</option>' +
+    state.categories.map((c) => `<option value="${c.id}">${escapeHtml(c.name)} (${c.kind === "income" ? "ingreso" : "gasto"})</option>`).join("");
+  if ([...cat.options].some((o) => o.value === curCat)) cat.value = curCat;
+  const acc = $("filterAccount"), curAcc = acc.value;
+  acc.innerHTML = '<option value="__all">Todas</option><option value="">Sin cuenta</option>' +
+    state.accounts.map((a) => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join("");
+  if ([...acc.options].some((o) => o.value === curAcc)) acc.value = curAcc;
+}
+
+
+/* ---------- Historial detallado (Fase 2, Módulo 5) ----------
+   Solo consulta: nunca modifica estado ni saldos. */
+let detailPeriod = "mes";
+let detailAnchor = null; /* fecha ISO dentro del periodo; null = hoy */
+function isoToDate(iso) { const [y,m,d]=iso.split("-").map(Number); return new Date(y,m-1,d); }
+function dateToIso(dt) {
+  const p=(n)=>String(n).padStart(2,"0");
+  return dt.getFullYear()+"-"+p(dt.getMonth()+1)+"-"+p(dt.getDate());
+}
+function periodRange(kind, anchorIso) {
+  const a = isoToDate(anchorIso);
+  if (kind === "dia") return { from: anchorIso, to: anchorIso };
+  if (kind === "semana") {
+    const dow = (a.getDay() + 6) % 7; /* lunes = 0 */
+    const mon = new Date(a); mon.setDate(a.getDate() - dow);
+    const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+    return { from: dateToIso(mon), to: dateToIso(sun) };
+  }
+  if (kind === "ano") return { from: a.getFullYear()+"-01-01", to: a.getFullYear()+"-12-31" };
+  const first = new Date(a.getFullYear(), a.getMonth(), 1);
+  const last = new Date(a.getFullYear(), a.getMonth() + 1, 0);
+  return { from: dateToIso(first), to: dateToIso(last) };
+}
+function shiftAnchor(kind, anchorIso, dir) {
+  const a = isoToDate(anchorIso);
+  if (kind === "dia") a.setDate(a.getDate() + dir);
+  else if (kind === "semana") a.setDate(a.getDate() + 7 * dir);
+  else if (kind === "ano") a.setFullYear(a.getFullYear() + dir);
+  else a.setMonth(a.getMonth() + dir);
+  return dateToIso(a);
+}
+function periodLabel(kind, range) {
+  const f = (iso, opts) => isoToDate(iso).toLocaleDateString("es-ES", opts);
+  if (kind === "dia") return f(range.from, { weekday:"long", day:"numeric", month:"long", year:"numeric" });
+  if (kind === "semana") return f(range.from,{day:"numeric",month:"short"}) + " – " + f(range.to,{day:"numeric",month:"short",year:"numeric"});
+  if (kind === "ano") return range.from.slice(0,4);
+  return f(range.from, { month:"long", year:"numeric" });
+}
+/* Efecto de una operación sobre una cuenta (o sobre el total si accountId="__all") */
+function opEffect(op, accountId) {
+  if (op.kind === "transferencia") {
+    if (accountId === "__all") return 0;
+    let e = 0;
+    if (op.fromAccountId === accountId) e -= op.cents;
+    if (op.toAccountId === accountId) e += op.cents;
+    return e;
+  }
+  if (accountId !== "__all" && op.accountId !== accountId) return 0;
+  if (accountId === "__all" && !op.accountId) return 0;
+  return op.kind === "ingreso" ? op.cents : -op.cents;
+}
+function allOps() {
+  return [
+    ...state.movements.map((m,i)=>({ id:m.id, kind:m.type, date:m.date, cents:m.cents, concept:m.concept,
+      categoryId:m.categoryId||"", accountId:m.accountId||"", seq:i })),
+    ...state.transfers.map((t,i)=>({ id:t.id, kind:"transferencia", date:t.date, cents:t.cents, concept:t.concept,
+      categoryId:null, accountId:"", fromAccountId:t.fromAccountId, toAccountId:t.toAccountId, seq:100000+i })),
+  ].sort((a,b)=> a.date.localeCompare(b.date) || a.seq-b.seq);
+}
+/* Saldo tras cada operación, reconstruido desde el saldo actual hacia atrás */
+function withRunningBalance(opsAsc, accountId, currentCents) {
+  let bal = currentCents;
+  const out = new Array(opsAsc.length);
+  for (let i = opsAsc.length - 1; i >= 0; i--) {
+    out[i] = { ...opsAsc[i], balanceAfter: bal };
+    bal -= opEffect(opsAsc[i], accountId);
+  }
+  return out;
+}
+function detailOps(range, f) {
+  const accountId = f.accountId;
+  const current = accountId === "__all"
+    ? state.accounts.reduce((s,a)=>s+a.cents,0)
+    : (state.accounts.find((a)=>a.id===accountId)||{cents:0}).cents;
+  const withBal = withRunningBalance(allOps(), accountId, current);
+  return withBal.filter((op) => {
+    if (op.date < range.from || op.date > range.to) return false;
+    if (f.type && op.kind !== f.type) return false;
+    if (f.categoryId !== "__all" && op.categoryId !== f.categoryId) return false;
+    if (accountId !== "__all" && opEffect(op, accountId) === 0 &&
+        !(op.kind!=="transferencia" && op.accountId===accountId)) return false;
+    return true;
+  }).reverse(); /* más reciente primero */
+}
+function dayLabel(iso) {
+  const today = todayIso();
+  const y = isoToDate(today); y.setDate(y.getDate()-1);
+  if (iso === today) return "Hoy";
+  if (iso === dateToIso(y)) return "Ayer";
+  return isoToDate(iso).toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+}
+function renderDetail() {
+  if (!detailAnchor) detailAnchor = todayIso();
+  const range = periodRange(detailPeriod, detailAnchor);
+  document.querySelectorAll("[data-period]").forEach((b)=>
+    b.classList.toggle("active-period", b.dataset.period === detailPeriod));
+  $("periodLabel").textContent = periodLabel(detailPeriod, range);
+  const f = { type:$("detailType").value, categoryId:$("detailCategory").value, accountId:$("detailAccount").value };
+  const ops = detailOps(range, f);
+  lastDetailOps = ops;
+  const t = filterTotals(ops.map((o)=>({kind:o.kind,cents:o.cents})));
+  $("detailSummary").innerHTML =
+    `Ingresos <span class="income">${fmt(t.income)}</span> · Gastos <span class="expense">${fmt(t.expense)}</span>` +
+    ` · Balance <strong>${fmt(t.net)}</strong>` +
+    (t.transfers ? ` · Transferencias ${t.transfers} (${fmt(t.transferCents)})` : "");
+  $("detailBalanceNote").textContent = state.accounts.length
+    ? "El saldo tras cada operación se reconstruye desde tu saldo actual hacia atrás; si una cuenta empezó con un saldo manual, ese punto de partida es el que tú escribiste."
+    : "Sin cuentas no hay saldo que reconstruir: crea una en Cuentas.";
+  if (!ops.length) {
+    $("detailList").innerHTML = emptyMsg("Sin operaciones en este periodo con estos filtros.");
+    return;
+  }
+  let html = "", lastDay = "";
+  ops.forEach((op) => {
+    if (op.date !== lastDay) { lastDay = op.date; html += `<h4 class="day-head">${escapeHtml(dayLabel(op.date))}</h4>`; }
+    const sign = op.kind==="ingreso" ? "+" : op.kind==="gasto" ? "−" : "";
+    const cls = op.kind==="ingreso" ? "income" : op.kind==="gasto" ? "expense" : "transfer";
+    const sub = op.kind==="transferencia"
+      ? `Transferencia ${escapeHtml(accountName(op.fromAccountId))} → ${escapeHtml(accountName(op.toAccountId))}`
+      : `${escapeHtml(categoryName(op.categoryId))} · ${escapeHtml(accountName(op.accountId))}`;
+    html += `<button class="item detail-item" type="button" data-detail="${op.kind}:${op.id}">
+      <span><strong>${op.kind==="transferencia" ? '<span class="transfer-icon" aria-hidden="true">⇄</span> ' : ""}${escapeHtml(op.concept)}</strong>
+      <small>${sub}</small>
+      <small>Saldo después: ${fmt(op.balanceAfter)}</small></span>
+      <span class="amount ${cls}">${sign}${fmt(op.cents)}</span>
+    </button>`;
+  });
+  $("detailList").innerHTML = html;
+}
+/* Exportación CSV del historial detallado visible (Fase 2, Módulo 7):
+   separador ; y decimal con coma para Excel en español, BOM UTF-8.
+   Solo lectura: genera el archivo en el navegador, no envía nada. */
+let lastDetailOps = [];
+function csvCell(v) { return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }
+function csvEuros(cents) { return (cents / 100).toFixed(2).replace(".", ","); }
+function buildHistoryCsv(ops) {
+  const head = ["Fecha", "Tipo", "Concepto", "Categoría", "Cuenta", "Cuenta destino", "Importe (EUR)", "Saldo después (EUR)"];
+  const rows = [...ops].reverse().map((op) => [ /* cronológico ascendente en el archivo */
+    op.date,
+    op.kind === "ingreso" ? "Ingreso" : op.kind === "gasto" ? "Gasto" : "Transferencia",
+    op.concept,
+    op.kind === "transferencia" ? "" : categoryName(op.categoryId),
+    op.kind === "transferencia" ? accountName(op.fromAccountId) : accountName(op.accountId),
+    op.kind === "transferencia" ? accountName(op.toAccountId) : "",
+    csvEuros(op.kind === "gasto" ? -op.cents : op.cents),
+    csvEuros(op.balanceAfter),
+  ].map(csvCell).join(";"));
+  return "\uFEFF" + [head.map(csvCell).join(";"), ...rows].join("\r\n") + "\r\n";
+}
+function fillDetailSelects() {
+  const cat=$("detailCategory"), curCat=cat.value;
+  cat.innerHTML='<option value="__all">Todas</option><option value="">Sin categoría</option>'+
+    state.categories.map((c)=>`<option value="${c.id}">${escapeHtml(c.name)} (${c.kind==="income"?"ingreso":"gasto"})</option>`).join("");
+  if ([...cat.options].some((o)=>o.value===curCat)) cat.value=curCat;
+  const acc=$("detailAccount"), curAcc=acc.value;
+  acc.innerHTML='<option value="__all">Todas (saldo total)</option>'+
+    state.accounts.map((a)=>`<option value="${a.id}">${escapeHtml(a.name)}</option>`).join("");
+  if ([...acc.options].some((o)=>o.value===curAcc)) acc.value=curAcc;
+}
+document.querySelectorAll("[data-period]").forEach((b)=>b.addEventListener("click",()=>{
+  detailPeriod=b.dataset.period; renderDetail();
+}));
+$("periodPrev").addEventListener("click",()=>{ detailAnchor=shiftAnchor(detailPeriod,detailAnchor||todayIso(),-1); renderDetail(); });
+$("periodNext").addEventListener("click",()=>{ detailAnchor=shiftAnchor(detailPeriod,detailAnchor||todayIso(),1); renderDetail(); });
+$("periodToday").addEventListener("click",()=>{ detailAnchor=todayIso(); renderDetail(); });
+["detailType","detailCategory","detailAccount"].forEach((id)=>{
+  $(id).addEventListener("input",renderDetail); $(id).addEventListener("change",renderDetail);
+});
+$("detailList").addEventListener("click",(e)=>{
+  const btn=e.target.closest("[data-detail]"); if(!btn) return;
+  const [kind,id]=btn.dataset.detail.split(":");
+  let rows="";
+  if (kind==="transferencia") {
+    const t=state.transfers.find((x)=>x.id===id); if(!t) return;
+    rows=`<p><strong>${escapeHtml(t.concept)}</strong></p>
+      <p>Tipo: Transferencia</p><p>Importe: ${fmt(t.cents)}</p><p>Fecha: ${escapeHtml(t.date)}</p>
+      <p>Origen: ${escapeHtml(accountName(t.fromAccountId))}</p><p>Destino: ${escapeHtml(accountName(t.toAccountId))}</p>`;
+  } else {
+    const m=state.movements.find((x)=>x.id===id); if(!m) return;
+    rows=`<p><strong>${escapeHtml(m.concept)}</strong></p>
+      <p>Tipo: ${m.type==="ingreso"?"Ingreso":"Gasto"}</p><p>Importe: ${fmt(m.cents)}</p><p>Fecha: ${escapeHtml(m.date)}</p>
+      <p>Cuenta: ${escapeHtml(accountName(m.accountId))}</p><p>Categoría: ${escapeHtml(categoryName(m.categoryId))}</p>`;
+  }
+  $("detailBody").innerHTML=rows;
+  const dlg=$("detailDialog");
+  if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open","");
+});
+$("detailClose").addEventListener("click",()=>{ const d=$("detailDialog"); if(d.close) d.close(); else d.removeAttribute("open"); });
+$("detailCsvBtn").addEventListener("click", () => {
+  if (!lastDetailOps.length) { toast("No hay operaciones en este periodo para exportar"); return; }
+  const blob = new Blob([buildHistoryCsv(lastDetailOps)], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = "pereira-finance-historial.csv"; a.click();
+  URL.revokeObjectURL(url);
+  toast("Historial exportado a CSV");
+});
+
+["filterSearch", "filterType", "filterCategory", "filterAccount", "filterFrom", "filterTo", "filterMin", "filterMax"]
+  .forEach((id) => { $(id).addEventListener("input", renderHistory); $(id).addEventListener("change", renderHistory); });
+$("filterClear").addEventListener("click", () => {
+  $("filterSearch").value = ""; $("filterType").value = "";
+  $("filterCategory").value = "__all"; $("filterAccount").value = "__all";
+  $("filterFrom").value = ""; $("filterTo").value = "";
+  $("filterMin").value = ""; $("filterMax").value = "";
+  renderHistory();
+});
+
 /* ---------- Formularios (crear / editar / borrar) ---------- */
 $("movementForm").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (!beginSubmit(e.target)) return;
   const cents = toCents($("movementAmount").value);
-  if (!cents || cents <= 0) return;
+  if (!cents || cents <= 0) { toast("Importe no válido: debe ser mayor que 0"); return; }
+  if (!$("movementConcept").value.trim()) { toast("Escribe un concepto"); return; }
   const data = {
     type: $("movementType").value,
     concept: $("movementConcept").value.trim(),
-    category: $("movementCategory").value,
+    categoryId: $("movementCategory").value,
     accountId: $("movementAccount").value,
     cents, date: $("movementDate").value,
   };
   const editId = $("movementId").value;
   if (editId) {
     const m = state.movements.find((x) => x.id === editId);
-    if (m) {
-      adjustAccount(m, -1); /* deshace el efecto anterior en su cuenta */
-      Object.assign(m, data);
-      adjustAccount(m, 1);  /* aplica el efecto nuevo */
-    }
+    if (m) editMovementRecord(m, data); /* revierte lo anterior y aplica lo nuevo */
     toast("Movimiento actualizado");
   } else {
     const m = { id: uid(), ...data };
@@ -392,10 +995,14 @@ function resetMovementForm() {
   $("movementForm").reset();
   $("movementId").value = "";
   $("movementDate").value = todayIso();
+$("transferDate").value = todayIso();
   $("movementFormTitle").textContent = "Nuevo movimiento";
   $("movementCancelEdit").hidden = true;
 }
 $("movementCancelEdit").addEventListener("click", resetMovementForm);
+$("movementType").addEventListener("change", () => {
+  fillCategorySelect($("movementCategory"), $("movementType").value === "ingreso" ? "income" : "expense", true);
+});
 
 $("accountForm").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -404,11 +1011,11 @@ $("accountForm").addEventListener("submit", (e) => {
 });
 $("budgetForm").addEventListener("submit", (e) => {
   e.preventDefault();
-  const category = $("budgetCategory").value;
+  const categoryId = $("budgetCategory").value;
   const limitCents = toCents($("budgetLimit").value);
-  const existing = state.budgets.find((b) => b.category === category);
+  const existing = state.budgets.find((b) => (b.categoryId || "") === categoryId);
   if (existing) existing.limitCents = limitCents;
-  else state.budgets.push({ id: uid(), category, limitCents });
+  else state.budgets.push({ id: uid(), categoryId, limitCents });
   saveState(); e.target.reset(); render(); toast("Presupuesto guardado");
 });
 $("paymentForm").addEventListener("submit", (e) => {
@@ -446,11 +1053,37 @@ document.addEventListener("click", (e) => {
   const delMovementId = t.getAttribute("data-delete-movement");
   if (delMovementId) {
     const m = state.movements.find((x) => x.id === delMovementId);
-    if (m) adjustAccount(m, -1);
-    state.movements = state.movements.filter((x) => x.id !== delMovementId);
-    saveState(); render(); toast("Eliminado"); return;
+    if (!m) return;
+    confirmDelete("¿Eliminar este " + m.type + "?", [
+      ["Concepto", m.concept], ["Importe", fmt(m.cents)], ["Fecha", m.date],
+      ["Cuenta", accountName(m.accountId)], ["Categoría", categoryName(m.categoryId)],
+    ]).then((ok) => {
+      if (!ok) return;
+      const removed = removeMovement(delMovementId);
+      if (!removed) { toast("Ese movimiento ya no existe"); return; }
+      saveState(); render();
+      toast("Movimiento eliminado", () => {
+        if (restoreMovement(removed)) { saveState(); render(); toast("Movimiento restaurado"); }
+      });
+    });
+    return;
   }
-  if (del("data-delete-account", "accounts")) return;
+  const delAccountId = t.getAttribute("data-delete-account");
+  if (delAccountId) {
+    const acc = state.accounts.find((x) => x.id === delAccountId);
+    if (!acc) return;
+    const usedMov = state.movements.filter((m) => m.accountId === delAccountId).length;
+    const usedTr = state.transfers.filter((x) => x.fromAccountId === delAccountId || x.toAccountId === delAccountId).length;
+    if (usedMov || usedTr) {
+      toast("No se puede borrar «" + acc.name + "»: tiene " + usedMov + " movimiento(s) y " + usedTr +
+        " transferencia(s). Edítalos o bórralos primero para no perder registros.");
+      return;
+    }
+    if (!confirm("¿Borrar la cuenta «" + acc.name + "» con saldo " + fmt(acc.cents) + "?")) return;
+    state.accounts = state.accounts.filter((x) => x.id !== delAccountId);
+    saveState(); render(); toast("Cuenta eliminada");
+    return;
+  }
   if (del("data-delete-budget", "budgets")) return;
   if (del("data-delete-payment", "payments")) return;
   if (del("data-delete-debt", "debts")) return;
@@ -463,7 +1096,9 @@ document.addEventListener("click", (e) => {
     $("movementId").value = m.id;
     $("movementType").value = m.type;
     $("movementConcept").value = m.concept;
-    $("movementCategory").value = m.category;
+    $("movementType").value = m.type;
+    fillCategorySelect($("movementCategory"), m.type === "ingreso" ? "income" : "expense", true);
+    $("movementCategory").value = m.categoryId || "";
     $("movementAccount").value = m.accountId || "";
     $("movementAmount").value = (m.cents / 100).toFixed(2);
     $("movementDate").value = m.date;
@@ -498,7 +1133,142 @@ document.addEventListener("click", (e) => {
   }
 });
 
+
+
+$("transferForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!beginSubmit(e.target)) return;
+  const data = {
+    fromAccountId: $("transferFrom").value,
+    toAccountId: $("transferTo").value,
+    concept: $("transferConcept").value.trim() || "Transferencia",
+    cents: toCents($("transferAmount").value),
+    date: $("transferDate").value || todayIso(),
+  };
+  const error = validateTransfer(data);
+  if (error) { toast(error); return; }
+  const editId = $("transferId").value;
+  if (editId) {
+    const t = state.transfers.find((x) => x.id === editId);
+    if (t) editTransferRecord(t, data);
+    toast("Transferencia actualizada");
+  } else {
+    const t = { id: uid(), ...data };
+    state.transfers.push(t);
+    adjustTransfer(t, 1);
+    toast("Transferencia guardada");
+  }
+  const from = state.accounts.find((a) => a.id === data.fromAccountId);
+  saveState(); resetTransferForm(); render();
+  if (from && from.cents < 0) toast("Aviso: «" + from.name + "» ha quedado en negativo (" + fmt(from.cents) + ")");
+});
+function resetTransferForm() {
+  $("transferForm").reset();
+  $("transferId").value = "";
+  $("transferDate").value = todayIso();
+  $("transferFormTitle").textContent = "Nueva transferencia entre cuentas";
+  $("transferCancelEdit").hidden = true;
+}
+$("transferCancelEdit").addEventListener("click", resetTransferForm);
+document.addEventListener("click", (e) => {
+  const t = e.target;
+  const delId = t.getAttribute("data-delete-transfer");
+  if (delId) {
+    const tr = state.transfers.find((x) => x.id === delId);
+    if (!tr) return;
+    confirmDelete("¿Eliminar esta transferencia?", [
+      ["Concepto", tr.concept], ["Importe", fmt(tr.cents)], ["Fecha", tr.date],
+      ["Origen", accountName(tr.fromAccountId)], ["Destino", accountName(tr.toAccountId)],
+    ]).then((ok) => {
+      if (!ok) return;
+      const removed = removeTransfer(delId);
+      if (!removed) { toast("Esa transferencia ya no existe"); return; }
+      saveState(); render();
+      toast("Transferencia eliminada; saldos revertidos", () => {
+        if (restoreTransfer(removed)) { saveState(); render(); toast("Transferencia restaurada"); }
+      });
+    });
+    return;
+  }
+  const editId = t.getAttribute("data-edit-transfer");
+  if (editId) {
+    const tr = state.transfers.find((x) => x.id === editId);
+    if (!tr) return;
+    $("transferId").value = tr.id;
+    $("transferFrom").value = tr.fromAccountId;
+    $("transferTo").value = tr.toAccountId;
+    $("transferConcept").value = tr.concept;
+    $("transferAmount").value = (tr.cents / 100).toFixed(2);
+    $("transferDate").value = tr.date;
+    $("transferFormTitle").textContent = "Editar transferencia";
+    $("transferCancelEdit").hidden = false;
+    $("transferForm").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+});
+
+/* ---------- Categorías personalizadas (Fase 2, Módulo 1) ---------- */
+function categoryUsage(id) {
+  return {
+    movements: state.movements.filter((m) => m.categoryId === id).length,
+    budgets: state.budgets.filter((b) => b.categoryId === id).length,
+  };
+}
+function renderCategories() {
+  const group = (kind, title) => {
+    const list = categoriesOfKind(kind);
+    return `<h4 class="cat-group">${title}</h4>` + (list.length ? list.map((c) => {
+      const u = categoryUsage(c.id);
+      return `<div class="item"><div><strong><span class="cat-dot" style="background:${c.color}" aria-hidden="true"></span>${escapeHtml(c.name)}</strong>
+        <small>${u.movements} movimiento(s)${u.budgets ? " · " + u.budgets + " presupuesto(s)" : ""}</small></div>
+        <span class="item-actions">
+          <button class="btn ghost small" type="button" data-rename-category="${c.id}">Renombrar</button>
+          <button class="btn ghost small" type="button" data-delete-category="${c.id}">Eliminar</button>
+        </span></div>`;
+    }).join("") : emptyMsg("Sin categorías de " + (kind === "income" ? "ingreso" : "gasto") + ". Crea la primera arriba."));
+  };
+  $("categoryList").innerHTML = group("expense", "Gastos") + group("income", "Ingresos");
+}
+function duplicateCategory(name, kind, exceptId) {
+  return state.categories.some((c) => c.kind === kind && c.id !== exceptId && normName(c.name) === normName(name));
+}
+$("categoryForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("categoryName").value.trim();
+  const kind = $("categoryKind").value;
+  if (!name) return;
+  if (duplicateCategory(name, kind, null)) {
+    toast("Ya existe una categoría de " + (kind === "income" ? "ingreso" : "gasto") + " llamada «" + name + "»"); return;
+  }
+  state.categories.push({ id: uid(), name, kind, color: $("categoryColor").value });
+  saveState(); e.target.reset(); render(); toast("Categoría creada");
+});
+document.addEventListener("click", (e) => {
+  const t = e.target;
+  const renameId = t.getAttribute("data-rename-category");
+  if (renameId) {
+    const c = categoryOf(renameId); if (!c) return;
+    const name = prompt("Nuevo nombre para la categoría:", c.name);
+    if (name === null) return;
+    const clean = name.trim();
+    if (!clean) { toast("El nombre no puede estar vacío"); return; }
+    if (duplicateCategory(clean, c.kind, c.id)) { toast("Ya existe otra categoría con ese nombre"); return; }
+    c.name = clean; saveState(); render(); toast("Categoría renombrada"); return;
+  }
+  const deleteId = t.getAttribute("data-delete-category");
+  if (deleteId) {
+    const c = categoryOf(deleteId); if (!c) return;
+    const u = categoryUsage(deleteId);
+    if (!confirm("¿Eliminar la categoría «" + c.name + "»? " + u.movements + " movimiento(s) y " + u.budgets +
+      " presupuesto(s) pasarán a «" + NO_CATEGORY + "». Ningún movimiento se borra.")) return;
+    state.movements.forEach((m) => { if (m.categoryId === deleteId) m.categoryId = ""; });
+    state.budgets.forEach((b) => { if (b.categoryId === deleteId) b.categoryId = ""; });
+    state.categories = state.categories.filter((x) => x.id !== deleteId);
+    saveState(); render(); toast("Categoría eliminada; movimientos en «" + NO_CATEGORY + "»");
+  }
+});
+
 /* ---------- Configuración: exportar / importar / demo / borrar ---------- */
+$("auditBtn").addEventListener("click", renderAudit);
 $("exportBtn").addEventListener("click", () => {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -512,12 +1282,12 @@ $("importInput").addEventListener("change", (e) => {
   if (!file) return;
   file.text().then((text) => {
     const p = JSON.parse(text);
-    const known = ["movements", "accounts", "budgets", "payments", "debts", "goals"];
+    const known = ["movements", "accounts", "budgets", "payments", "debts", "goals", "categories", "transfers"];
     if (!p || typeof p !== "object" || Array.isArray(p) || !known.some((k) => Array.isArray(p[k]))) {
       toast("Archivo no válido: no es una copia de Pereira Finance"); return;
     }
     const s = sanitizeState(p);
-    const total = known.reduce((n, k) => n + s[k].length, 0);
+    const total = known.filter((k) => k !== "categories").reduce((n, k) => n + s[k].length, 0);
     if (!confirm("La copia contiene " + total + " registros válidos. Importar reemplazará tus datos actuales de este navegador. ¿Continuar?")) return;
     state = s; saveState(); render(); toast("Copia importada");
   }).catch(() => toast("Archivo no válido"));
@@ -529,11 +1299,11 @@ $("demoBtn").addEventListener("click", () => {
   const accId = uid();
   state.accounts.push({ id: accId, name: "Ejemplo: Banco", cents: 85000 });
   state.movements.push(
-    { id: uid(), type: "ingreso", concept: "Ejemplo: nómina", category: "Trabajo", accountId: accId, cents: 200000, date: today },
-    { id: uid(), type: "gasto", concept: "Ejemplo: alquiler", category: "Casa", accountId: accId, cents: 79000, date: today },
-    { id: uid(), type: "gasto", concept: "Ejemplo: compra semanal", category: "Comida", accountId: accId, cents: 6540, date: today }
+    { id: uid(), type: "ingreso", concept: "Ejemplo: nómina", categoryId: (state.categories.find((c) => c.kind === "income" && c.name === "Trabajo") || {}).id || "", accountId: accId, cents: 200000, date: today },
+    { id: uid(), type: "gasto", concept: "Ejemplo: alquiler", categoryId: (state.categories.find((c) => c.kind === "expense" && c.name === "Casa") || {}).id || "", accountId: accId, cents: 79000, date: today },
+    { id: uid(), type: "gasto", concept: "Ejemplo: compra semanal", categoryId: (state.categories.find((c) => c.kind === "expense" && c.name === "Comida") || {}).id || "", accountId: accId, cents: 6540, date: today }
   );
-  state.budgets.push({ id: uid(), category: "Comida", limitCents: 30000 });
+  state.budgets.push({ id: uid(), categoryId: (state.categories.find((c) => c.kind === "expense" && c.name === "Comida") || {}).id || "", limitCents: 30000 });
   state.payments.push({ id: uid(), name: "Ejemplo: alquiler", cents: 79000, day: 1 });
   state.debts.push({ id: uid(), name: "Ejemplo: tarjeta", cents: 25000 });
   state.goals.push({ id: uid(), name: "Ejemplo: fondo de emergencia", targetCents: 100000, savedCents: 15000 });
@@ -542,11 +1312,12 @@ $("demoBtn").addEventListener("click", () => {
 $("wipeBtn").addEventListener("click", () => {
   if (!confirm("¿Borrar TODOS tus datos de Pereira Finance en este navegador? No se puede deshacer.")) return;
   if (!confirm("Última confirmación: se borran movimientos, cuentas, presupuestos, pagos, deudas y metas.")) return;
-  state = emptyState(); saveState(); render(); toast("Datos borrados");
+  state = emptyState(); saveState(); render(); toast("Datos borrados"); /* emptyState siembra categorías base */
 });
 
 /* ---------- Arranque ---------- */
 $("movementDate").value = todayIso();
+$("transferDate").value = todayIso();
 applyTheme(localStorage.getItem(THEME_KEY) || "dark");
 render();
 

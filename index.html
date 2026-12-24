@@ -108,11 +108,7 @@
           <input id="movementConcept" type="text" maxlength="80" placeholder="Ej.: compra, nómina, alquiler" required>
         </label>
         <label>Categoría
-          <select id="movementCategory">
-            <option>Comida</option><option>Casa</option><option>Transporte</option>
-            <option>Familia</option><option>Trabajo</option><option>Salud</option>
-            <option>Suscripciones</option><option>Deudas</option><option>Otros</option>
-          </select>
+          <select id="movementCategory"><option value="">Sin categoría</option></select>
         </label>
         <label>Cuenta
           <select id="movementAccount"><option value="">Sin cuenta</option></select>
@@ -130,8 +126,107 @@
       </form>
     </article>
     <article class="card panel">
+      <h3 id="transferFormTitle">Nueva transferencia entre cuentas</h3>
+      <p class="note">Mueve dinero entre tus cuentas. No cuenta como ingreso ni como gasto.</p>
+      <p class="note" id="transferHint" hidden>Necesitas al menos dos cuentas para transferir. Crea la segunda en Cuentas.</p>
+      <form id="transferForm" class="form">
+        <input type="hidden" id="transferId">
+        <label>Cuenta de origen
+          <select id="transferFrom" required><option value="">Elige cuenta</option></select>
+        </label>
+        <label>Cuenta de destino
+          <select id="transferTo" required><option value="">Elige cuenta</option></select>
+        </label>
+        <label>Importe (€)
+          <input id="transferAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00" required>
+        </label>
+        <label>Fecha
+          <input id="transferDate" type="date" required>
+        </label>
+        <label>Concepto (opcional)
+          <input id="transferConcept" type="text" maxlength="80" placeholder="Ej.: pasar a ahorro">
+        </label>
+        <div class="form-actions">
+          <button class="btn primary" type="submit">Guardar transferencia</button>
+          <button class="btn ghost" type="button" id="transferCancelEdit" hidden>Cancelar edición</button>
+        </div>
+      </form>
+    </article>
+    <article class="card panel">
       <h3>Historial</h3>
+      <label class="filter-search">Buscar por concepto
+        <input id="filterSearch" type="search" placeholder="Ej.: nómina, alquiler, compra…" autocomplete="off">
+      </label>
+      <details class="filters" id="filtersPanel">
+        <summary>Filtros</summary>
+        <div class="filters-grid">
+          <label>Tipo
+            <select id="filterType">
+              <option value="">Todos</option>
+              <option value="ingreso">Ingresos</option>
+              <option value="gasto">Gastos</option>
+              <option value="transferencia">Transferencias</option>
+            </select>
+          </label>
+          <label>Categoría
+            <select id="filterCategory"><option value="__all">Todas</option></select>
+          </label>
+          <label>Cuenta
+            <select id="filterAccount"><option value="__all">Todas</option></select>
+          </label>
+          <label>Desde
+            <input id="filterFrom" type="date">
+          </label>
+          <label>Hasta
+            <input id="filterTo" type="date">
+          </label>
+          <label>Importe mínimo (€)
+            <input id="filterMin" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0,00">
+          </label>
+          <label>Importe máximo (€)
+            <input id="filterMax" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Sin límite">
+          </label>
+        </div>
+        <button class="btn ghost" type="button" id="filterClear">Limpiar filtros</button>
+      </details>
+      <div id="filterSummary" class="filter-summary" aria-live="polite"></div>
       <div id="movementList" class="list"></div>
+    </article>
+    <article class="card panel">
+      <h3>Historial detallado</h3>
+      <p class="note">Solo consulta: ver el historial no modifica movimientos ni saldos.</p>
+      <div class="period-bar" role="group" aria-label="Periodo">
+        <button class="btn ghost small" type="button" data-period="dia">Día</button>
+        <button class="btn ghost small" type="button" data-period="semana">Semana</button>
+        <button class="btn ghost small" type="button" data-period="mes">Mes</button>
+        <button class="btn ghost small" type="button" data-period="ano">Año</button>
+      </div>
+      <div class="period-nav">
+        <button class="btn ghost" type="button" id="periodPrev" aria-label="Periodo anterior">‹</button>
+        <strong id="periodLabel" aria-live="polite"></strong>
+        <button class="btn ghost" type="button" id="periodNext" aria-label="Periodo siguiente">›</button>
+        <button class="btn ghost small" type="button" id="periodToday">Hoy</button>
+      </div>
+      <div class="filters-grid">
+        <label>Tipo
+          <select id="detailType">
+            <option value="">Todos</option>
+            <option value="ingreso">Ingresos</option>
+            <option value="gasto">Gastos</option>
+            <option value="transferencia">Transferencias</option>
+          </select>
+        </label>
+        <label>Categoría
+          <select id="detailCategory"><option value="__all">Todas</option></select>
+        </label>
+        <label>Cuenta
+          <select id="detailAccount"><option value="__all">Todas (saldo total)</option></select>
+        </label>
+      </div>
+      <div id="detailSummary" class="filter-summary" aria-live="polite"></div>
+      <button class="btn ghost" type="button" id="detailCsvBtn">Exportar este historial a CSV</button>
+      <p class="note" id="detailBalanceNote"></p>
+      <div id="detailList" class="list"></div>
     </article>
   </section>
 
@@ -161,11 +256,7 @@
       <h3>Presupuesto mensual por categoría</h3>
       <form id="budgetForm" class="form">
         <label>Categoría
-          <select id="budgetCategory">
-            <option>Comida</option><option>Casa</option><option>Transporte</option>
-            <option>Familia</option><option>Trabajo</option><option>Salud</option>
-            <option>Suscripciones</option><option>Deudas</option><option>Otros</option>
-          </select>
+          <select id="budgetCategory"><option value="">Sin categoría</option></select>
         </label>
         <label>Límite mensual (€)
           <input id="budgetLimit" type="number" min="0.01" step="0.01" inputmode="decimal" required>
@@ -244,6 +335,12 @@
       <div id="monthlyReview"></div>
     </article>
     <article class="card panel">
+      <h3>Validación de saldos</h3>
+      <p class="note">Auditoría de solo lectura: comprueba cuentas, movimientos, transferencias y totales. No corrige ni modifica ningún dato.</p>
+      <button class="btn primary audit-btn" type="button" id="auditBtn">Comprobar saldos</button>
+      <div id="auditReport" aria-live="polite"><p class="empty">Pulsa «Comprobar saldos» para ejecutar la auditoría.</p></div>
+    </article>
+    <article class="card panel">
       <h3>Últimos 6 meses</h3>
       <div id="historyReview"></div>
     </article>
@@ -262,6 +359,35 @@
       </label>
     </article>
     <article class="card panel">
+      <h3>Categorías</h3>
+      <p class="note">Crea tus categorías de ingresos y gastos. Al eliminar una, sus movimientos pasan a «Sin categoría»: nunca se borran.</p>
+      <form id="categoryForm" class="form">
+        <label>Nombre
+          <input id="categoryName" type="text" maxlength="40" placeholder="Ej.: Mascota, Negocio, Extra" required>
+        </label>
+        <label>Tipo
+          <select id="categoryKind">
+            <option value="expense">Gasto</option>
+            <option value="income">Ingreso</option>
+          </select>
+        </label>
+        <label>Color
+          <select id="categoryColor">
+            <option value="#17a673">Esmeralda</option>
+            <option value="#c5a46d">Dorado</option>
+            <option value="#2f80ed">Azul</option>
+            <option value="#e5534b">Rojo</option>
+            <option value="#9b51e0">Morado</option>
+            <option value="#e8a33d">Ámbar</option>
+            <option value="#00b8a9">Turquesa</option>
+            <option value="#8995a5">Gris</option>
+          </select>
+        </label>
+        <button class="btn primary" type="submit">Crear categoría</button>
+      </form>
+      <div id="categoryList" class="list" style="margin-top:1rem"></div>
+    </article>
+    <article class="card panel">
       <h3>Tus datos</h3>
       <p class="note">Todo se guarda solo en este navegador (localStorage). Haz copia de vez en cuando.</p>
       <div class="form-actions">
@@ -278,10 +404,10 @@
     </article>
     <article class="card panel danger">
       <h3>Borrar todo</h3>
-      <p class="note">Elimina movimientos, cuentas, presupuestos, pagos, deudas y metas de este navegador. No se puede deshacer.</p>
+      <p class="note">Elimina movimientos, transferencias, cuentas, presupuestos, pagos, deudas y metas de este navegador. No se puede deshacer.</p>
       <button class="btn danger-btn" type="button" id="wipeBtn">Borrar todos mis datos</button>
     </article>
-    <p class="version">Pereira Finance v1.2.0 · Fase 1.2</p>
+    <p class="version">Pereira Finance v2.0.0 · Fase 2.0</p>
     <p class="motto">«No trabajamos para parecer mejores. Trabajamos para convertirnos en mejores personas».</p>
   </section>
 </main>
@@ -295,7 +421,26 @@
   <button type="button" data-nav="configuracion"><span aria-hidden="true">⚙</span>Ajustes</button>
 </nav>
 
-<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden>
+  <span id="toastMsg"></span>
+  <button id="toastUndo" class="toast-undo" type="button" hidden>DESHACER</button>
+</div>
+<dialog id="detailDialog" class="confirm-dialog" aria-labelledby="detailTitle">
+  <h3 id="detailTitle">Detalle de la operación</h3>
+  <div id="detailBody" class="confirm-details"></div>
+  <div class="confirm-actions">
+    <button id="detailClose" class="btn primary" type="button">Cerrar</button>
+  </div>
+</dialog>
+<dialog id="confirmDialog" class="confirm-dialog" aria-labelledby="confirmTitle">
+  <h3 id="confirmTitle">Confirmar eliminación</h3>
+  <div id="confirmDetails" class="confirm-details"></div>
+  <p class="confirm-note">Podrás deshacerlo justo después de eliminar.</p>
+  <div class="confirm-actions">
+    <button id="confirmCancel" class="btn ghost" type="button">Cancelar</button>
+    <button id="confirmOk" class="btn danger-btn" type="button">Eliminar</button>
+  </div>
+</dialog>
 
 <script src="app.js"></script>
 </body>

@@ -67,12 +67,15 @@ python3 -m http.server 8000
 
 Verificación de sintaxis: `node --check app.js && node --check sw.js`.
 
-## Qué falta para la Fase 2
+## Fase 2 (v2.0.0, en preparación en `feature/fase-2`)
 
-- Transferencias entre cuentas y movimientos recurrentes automáticos.
-- Recordatorios de pagos próximos (notificaciones PWA).
-- Categorías personalizadas y buscador/filtros de movimientos.
-- Gráficos ampliados: evolución del patrimonio y comparación entre meses.
-- Cierre de mes guiado y revisión semanal (15 minutos).
-- Sincronización opcional entre dispositivos (requeriría backend con login; nunca claves bancarias).
-- Importación CSV de extractos que tú descargues de tu banco (sin conectar la cuenta).
+La estable publicada sigue siendo la v1.2.0. La Fase 2 añade, módulo a módulo
+y con pruebas: categorías personalizadas, transferencias entre cuentas,
+buscador y filtros, edición/eliminación segura con deshacer, historial
+detallado por periodos con exportación CSV y validación integral de saldos.
+Ver `CHANGELOG.md` y `PLAN-FASE-2.md`.
+
+Mejoras futuras: movimientos recurrentes automáticos, recordatorios de pagos
+(notificaciones PWA), evolución del patrimonio, cierre de mes guiado,
+sincronización opcional entre dispositivos (backend con login; nunca claves
+bancarias) e importación CSV de extractos descargados por ti.
