@@ -28,8 +28,8 @@
     </div>
   </div>
   <div class="topbar-actions">
-    <button id="themeToggle" class="icon-btn" type="button" aria-label="Cambiar modo claro u oscuro">◐</button>
-    <button id="menuToggle" class="icon-btn" type="button" aria-label="Abrir menú de secciones" aria-expanded="false">☰</button>
+    <button id="themeToggle" class="icon-btn" type="button" aria-label="Cambiar modo claro u oscuro"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/></svg></button>
+    <button id="menuToggle" class="icon-btn" type="button" aria-label="Abrir menú de secciones" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
   </div>
 </header>
 
@@ -49,13 +49,28 @@
 <main id="app">
   <!-- ============ DASHBOARD ============ -->
   <section class="screen active" id="screen-dashboard" aria-label="Dashboard">
+    <div class="dash-greeting">
+      <div><p class="dash-hello" id="dashGreeting">Hola</p><p class="dash-sub">Tu dinero, bajo control.</p></div>
+      <span class="phase-badge">FINTECH 2027 · Fase 1</span>
+    </div>
     <div class="hero card">
-      <span class="label">Patrimonio neto</span>
+      <div class="hero-head"><span class="label">Patrimonio neto</span>
+        <button id="toggleAmounts" class="eye-btn" type="button" aria-pressed="false" aria-label="Ocultar cantidades">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
       <strong class="hero-amount" id="netWorth">0,00 €</strong>
       <div class="hero-row">
         <div><span class="label">Dinero disponible</span><strong id="availableMoney">0,00 €</strong></div>
         <div><span class="label">Saldo total cuentas</span><strong id="accountsTotal">0,00 €</strong></div>
       </div>
+    </div>
+
+    <div class="quick-actions" aria-label="Acciones rápidas">
+      <button type="button" data-quick="gasto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Gasto</button>
+      <button type="button" data-quick="ingreso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Ingreso</button>
+      <button type="button" data-quick="transferir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></svg>Transferir</button>
+      <button type="button" data-quick="deuda"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/></svg>Deuda</button>
     </div>
 
     <div class="cards">
@@ -477,19 +492,36 @@
       <p class="note">Elimina movimientos, transferencias, cuentas, presupuestos, pagos, deudas y metas de este navegador. No se puede deshacer.</p>
       <button class="btn danger-btn" type="button" id="wipeBtn">Borrar todos mis datos</button>
     </article>
-    <p class="version">Pereira Finance v2.0.0 · Fase 2.0</p>
+    <p class="version">Pereira Finance v2.0.0 · FINTECH 2027 Fase 1 (vista previa, sin publicar)</p>
     <p class="motto">«No trabajamos para parecer mejores. Trabajamos para convertirnos en mejores personas».</p>
   </section>
 </main>
 
 <!-- Barra inferior móvil -->
 <nav class="bottom-nav" aria-label="Navegación principal">
-  <button type="button" data-nav="dashboard" class="active"><span aria-hidden="true">⌂</span>Inicio</button>
-  <button type="button" data-nav="movimientos"><span aria-hidden="true">⇅</span>Movimientos</button>
-  <button type="button" data-nav="cuentas"><span aria-hidden="true">▦</span>Cuentas</button>
-  <button type="button" data-nav="pagos"><span aria-hidden="true">◷</span>Pagos</button>
-  <button type="button" data-nav="configuracion"><span aria-hidden="true">⚙</span>Ajustes</button>
+  <button type="button" data-nav="dashboard" class="active"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>Inicio</button>
+  <button type="button" data-nav="movimientos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v13M4 14l3 3 3-3M17 20V7M14 10l3-3 3 3"/></svg>Movimientos</button>
+  <button type="button" id="quickFab" class="fab" aria-label="Acciones rápidas" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button type="button" data-nav="ahorro"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>Ahorro</button>
+  <button type="button" data-nav="revision"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>Inteligencia</button>
 </nav>
+
+<!-- Hoja de acciones rápidas (Fase 1) -->
+<div id="quickSheet" class="sheet-backdrop" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <h3 id="sheetTitle">Registrar</h3>
+    <button type="button" data-quick="gasto">Añadir gasto</button>
+    <button type="button" data-quick="ingreso">Añadir ingreso</button>
+    <button type="button" data-quick="transferir">Transferir entre cuentas</button>
+    <button type="button" data-quick="deuda">Añadir deuda</button>
+    <button type="button" data-nav="presupuestos">Presupuesto</button>
+    <button type="button" data-nav="cuentas">Cuentas</button>
+    <button type="button" data-nav="pagos">Pagos</button>
+    <button type="button" data-nav="configuracion">Configuración</button>
+    <button type="button" id="sheetClose" class="sheet-cancel">Cancelar</button>
+  </div>
+</div>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden>
   <span id="toastMsg"></span>

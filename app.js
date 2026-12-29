@@ -1919,3 +1919,77 @@ render();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("sw.js").catch(() => { /* sin PWA si falla */ });
 }
+
+/* ---------- FINTECH 2027 · Fase 1: ojo, saludo y acciones rápidas ----------
+   Solo presentación y navegación: no toca estado financiero ni localStorage
+   de datos (solo guarda la preferencia de ocultar cantidades). */
+(function () {
+  var HIDE_KEY = "pereira-finance-hide-amounts";
+  var eye = $("toggleAmounts");
+  function applyHidden(hidden) {
+    document.documentElement.classList.toggle("amounts-hidden", hidden);
+    if (eye) {
+      eye.setAttribute("aria-pressed", String(hidden));
+      eye.setAttribute("aria-label", hidden ? "Mostrar cantidades" : "Ocultar cantidades");
+    }
+    try { localStorage.setItem(HIDE_KEY, hidden ? "1" : "0"); } catch (e) { /* sin persistencia */ }
+  }
+  if (eye) eye.addEventListener("click", function () {
+    applyHidden(!document.documentElement.classList.contains("amounts-hidden"));
+  });
+  try { applyHidden(localStorage.getItem(HIDE_KEY) === "1"); } catch (e) { /* visible por defecto */ }
+
+  var greet = $("dashGreeting");
+  if (greet) {
+    var h = new Date().getHours();
+    greet.textContent = h < 7 ? "Buenas noches" : h < 13 ? "Buenos días" : h < 21 ? "Buenas tardes" : "Buenas noches";
+  }
+
+  var sheet = $("quickSheet"), fab = $("quickFab"), lastFocus = null;
+  function openSheet() {
+    lastFocus = document.activeElement;
+    sheet.hidden = false;
+    var first = sheet.querySelector("button");
+    if (first) first.focus();
+  }
+  function closeSheet() {
+    sheet.hidden = true;
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+  if (fab) fab.addEventListener("click", openSheet);
+  if (sheet) {
+    sheet.addEventListener("click", function (e) { if (e.target === sheet) closeSheet(); });
+    $("sheetClose").addEventListener("click", closeSheet);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !sheet.hidden) closeSheet();
+    });
+  }
+
+  function focusField(id) {
+    var el = $(id);
+    if (!el) return;
+    setTimeout(function () {
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      el.focus({ preventScroll: true });
+    }, 60);
+  }
+  document.addEventListener("click", function (e) {
+    var q = e.target.closest("[data-quick]");
+    if (sheet && !sheet.hidden && (q || e.target.closest("[data-nav]"))) closeSheet();
+    if (!q) return;
+    var kind = q.getAttribute("data-quick");
+    if (kind === "gasto" || kind === "ingreso") {
+      showScreen("movimientos");
+      var type = $("movementType");
+      type.value = kind;
+      type.dispatchEvent(new Event("change"));
+      focusField("movementConcept");
+    } else if (kind === "transferir") {
+      showScreen("movimientos");
+      focusField("transferFrom");
+    } else if (kind === "deuda") {
+      showScreen("deudas");
+      focusField("debtName");
+    }
+  });
+})();

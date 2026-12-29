@@ -418,3 +418,93 @@ th{color:var(--muted);font-size:.82rem;text-transform:uppercase;letter-spacing:.
 .confirm-dialog{background:var(--card);color:var(--text);border-color:var(--border);box-shadow:var(--shadow)}
 .confirm-details{background:var(--card-2)}
 .motto{color:var(--muted)}
+
+/* ============================================================
+   FINTECH 2027 · Fase 1 — capa visual sobre identidad aprobada
+   Petróleo #142536 · teal #247C78 · grafito · plata.
+   Solo presentación: ningún ID ni lógica financiera cambia.
+   ============================================================ */
+:root{
+  --petrol:#142536; --teal:#247C78; --teal-bright:#35A39C;
+  --graphite:#1B242E; --silver:#A7B4BE; --glow:rgba(53,163,156,.35);
+  --radius:20px; --radius-sm:14px;
+}
+html[data-theme="dark"]{
+  --bg:#0B1118; --panel:#121C26; --card:#16222E; --card-2:#1C2B39;
+  --text:#F3F5F7; --muted:#9FB0BE; --border:#26384A; --input:#0E1721;
+  --income:#35A39C; --expense:#E07A7A; --warn:#D9B36C;
+  --shadow:0 14px 36px rgba(0,0,0,.45);
+}
+html[data-theme="light"]{
+  --bg:#EEF2F5; --panel:#FFFFFF; --card:#FFFFFF; --card-2:#E8EEF2;
+  --text:#142536; --muted:#54687A; --border:#D6DFE7; --input:#FFFFFF;
+  --income:#1F6E6A; --expense:#B94A4A; --warn:#8F713F;
+  --shadow:0 10px 28px rgba(20,37,54,.10);
+}
+body{transition:background .35s ease,color .35s ease;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.topbar{background:linear-gradient(120deg,#0E1B27,var(--petrol) 55%,#173A3C);backdrop-filter:blur(12px)}
+.brand h1{color:#F3F5F7}.brand p{color:var(--silver)}
+.icon-btn{display:grid;place-items:center}
+.card{box-shadow:var(--shadow)}
+.dash-greeting{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;padding:.2rem .1rem}
+.dash-hello{margin:0;font-size:1.55rem;font-weight:750;letter-spacing:-.02em}
+.dash-sub{margin:.15rem 0 0;color:var(--muted)}
+.phase-badge{font-size:.68rem;font-weight:700;letter-spacing:.08em;color:var(--teal-bright);
+  border:1px solid var(--border);border-radius:99px;padding:.35rem .6rem;white-space:nowrap;background:var(--card)}
+.hero{position:relative;overflow:hidden;border:1px solid rgba(167,180,190,.25);
+  background:radial-gradient(120% 160% at 85% -20%,rgba(53,163,156,.45),transparent 55%),
+             linear-gradient(140deg,#1B3348,var(--petrol) 55%,#0E1B27);color:#F3F5F7}
+.hero .label{color:var(--silver)}
+.hero-head{display:flex;justify-content:space-between;align-items:center}
+.eye-btn{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;cursor:pointer;
+  border:1px solid rgba(243,245,247,.25);background:rgba(243,245,247,.08);color:#F3F5F7}
+.eye-btn[aria-pressed="true"]{color:var(--teal-bright);border-color:var(--teal-bright)}
+.hero-amount{font-size:2.6rem;letter-spacing:-.03em;text-shadow:0 0 24px var(--glow)}
+.quick-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem}
+.quick-actions button{display:grid;justify-items:center;gap:.4rem;padding:.85rem .2rem;cursor:pointer;
+  border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--card);
+  color:var(--text);font-size:.8rem;font-weight:600;box-shadow:var(--shadow);transition:transform .15s ease,border-color .15s ease}
+.quick-actions button svg{color:var(--teal-bright)}
+.quick-actions button:active{transform:scale(.96)}
+@media(hover:hover){.quick-actions button:hover{border-color:var(--teal);transform:translateY(-2px)}
+  .card.panel:hover{border-color:rgba(53,163,156,.45)}}
+.stat strong{font-size:1.25rem;letter-spacing:-.01em}
+/* Ocultar cantidades: desenfoque, el dato no sale del navegador */
+html.amounts-hidden .hero-amount,html.amounts-hidden .hero-row strong,
+html.amounts-hidden .stat strong,html.amounts-hidden .amount,
+html.amounts-hidden .cat-row>strong,html.amounts-hidden td{
+  filter:blur(9px);user-select:none}
+/* Navegación inferior flotante con botón central */
+.bottom-nav{left:.7rem;right:.7rem;bottom:calc(.6rem + env(safe-area-inset-bottom));
+  border:1px solid var(--border);border-radius:24px;box-shadow:0 18px 42px rgba(0,0,0,.35);
+  background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(16px);
+  grid-template-columns:1fr 1fr 64px 1fr 1fr;align-items:center;padding:.5rem .4rem}
+.bottom-nav button{font-size:.68rem;gap:.2rem;padding:.5rem .1rem;border-radius:16px;min-height:52px}
+.bottom-nav button.active{color:var(--teal-bright);background:var(--card-2);box-shadow:none}
+.bottom-nav .fab{justify-self:center;width:56px;height:56px;min-height:56px;border-radius:50%;
+  background:linear-gradient(145deg,var(--teal-bright),var(--teal));color:#fff;
+  box-shadow:0 10px 26px var(--glow);display:grid;place-items:center;margin-top:-26px;
+  border:3px solid var(--bg)}
+.bottom-nav .fab svg{width:26px;height:26px;stroke-width:2.2}
+.bottom-nav .fab:active{transform:scale(.94)}
+/* Hoja de acciones rápidas */
+.sheet-backdrop{position:fixed;inset:0;z-index:60;background:rgba(6,12,18,.55);
+  display:flex;align-items:flex-end;justify-content:center;animation:fadeIn .2s ease}
+.sheet-backdrop[hidden]{display:none}
+.sheet{width:min(520px,100%);background:var(--panel);color:var(--text);
+  border-radius:26px 26px 0 0;padding:.6rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  display:grid;gap:.45rem;box-shadow:0 -18px 48px rgba(0,0,0,.4);animation:sheetUp .28s ease}
+@keyframes sheetUp{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
+.sheet-handle{width:44px;height:5px;border-radius:99px;background:var(--border);justify-self:center;margin:.3rem 0}
+.sheet h3{margin:.2rem 0 .4rem;font-size:1.1rem}
+.sheet button{text-align:left;padding:.95rem 1rem;border:1px solid var(--border);border-radius:16px;
+  background:var(--card);color:var(--text);font-size:1rem;font-weight:600;cursor:pointer;min-height:54px}
+.sheet button:active{transform:scale(.99);border-color:var(--teal)}
+.sheet .sheet-cancel{text-align:center;color:var(--muted);background:transparent}
+@media(min-width:760px){.sheet-backdrop{align-items:center}.sheet{border-radius:26px}}
+@media(max-width:430px){.hero-amount{font-size:2.15rem}.cards{grid-template-columns:1fr 1fr}
+  .quick-actions button{font-size:.74rem}.dash-hello{font-size:1.35rem}}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
+    transition-duration:.01ms!important;scroll-behavior:auto!important}}
