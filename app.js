@@ -2,7 +2,7 @@
 /* ============================================================
    PEREIRA FINANCE — Personal Finance Manager (Fase 2, Módulos 1-6)
    Finanzas personales 100% manuales.
-   - Datos solo en este navegador (localStorage).
+   - Datos solo en este navegador (IndexedDB, Fase 2).
    - Sin conexión bancaria, sin IBAN, sin tarjetas, sin claves.
    - Importes guardados en céntimos enteros para evitar errores.
    - Arranca vacío: ningún dato inventado. La demo es opcional,
@@ -98,8 +98,8 @@ function loadState() {
   } catch (e) { /* JSON corrupto: estado vacío, la app no se rompe */ }
   return emptyState();
 }
-let state = loadState();
-function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); if (window.PF_PERSIST) window.PF_PERSIST(state); /* Fase 1: espejo IndexedDB */ }
+let state = emptyState(); /* Fase 2: se rellena desde IndexedDB en el arranque */
+function saveState() { if (window.PF_PERSIST) window.PF_PERSIST(state); /* solo IndexedDB */ }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 
 /* ---------- Dinero: euros <-> céntimos ---------- */
@@ -1320,6 +1320,11 @@ $("movementDate").value = todayIso();
 $("transferDate").value = todayIso();
 applyTheme(localStorage.getItem(THEME_KEY) || "dark");
 render();
+/* Fase 2: IndexedDB es la fuente principal; al resolver, estado real y render */
+if (window.PF_BOOT) window.PF_BOOT.then((boot) => {
+  if (boot && boot.state) { state = sanitizeState(boot.state) || emptyState(); render(); }
+  if (window.PF_IDB_FALLBACK) toast("IndexedDB no disponible: modo de recuperación, exporta una copia");
+});
 
 /* PWA: registrar service worker (solo en https o localhost) */
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
