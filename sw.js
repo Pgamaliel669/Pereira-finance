@@ -3,7 +3,7 @@
    Cachea solo los archivos propios de la app para funcionar sin conexión.
    Los datos viven en IndexedDB/localStorage, nunca en la caché. */
 
-const CACHE_NAME = "pereira-finance-independiente-f35-pwa"; /* v2.0.0: fuerza refresco al fusionar */
+const CACHE_NAME = "pereira-finance-f41"; /* v2.0.0: fuerza refresco al fusionar */
 const ASSETS = [
   "./",
   "./index.html",
@@ -16,6 +16,7 @@ const ASSETS = [
   "./src/domains.js",
   "./src/sync.js",
   "./src/persistence.js",
+  "./src/backups.js",
   "./src/ui.js",
   "./src/init.js",
   "./manifest.json",

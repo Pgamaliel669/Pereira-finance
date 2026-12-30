@@ -1293,8 +1293,12 @@ $("importInput").addEventListener("change", (e) => {
     }
     const s = sanitizeState(p);
     const total = known.filter((k) => k !== "categories").reduce((n, k) => n + s[k].length, 0);
-    if (!confirm("La copia contiene " + total + " registros válidos. Importar reemplazará tus datos actuales de este navegador. ¿Continuar?")) return;
-    state = s; saveState(); render(); toast("Copia importada");
+    if (!confirm("La copia contiene " + total + " registros válidos. Se creará una copia automática de tus datos actuales y luego se importará. ¿Continuar?")) return;
+    const bk = window.PF_BACKUPS && window.PF_DB ? window.PF_BACKUPS.createBackups(window.PF_DB, window.PF_VALIDATION) : null;
+    if (!bk) { toast("Importación cancelada: sin sistema de copias"); return; }
+    bk.guardedImport(state, s, async (ns) => { state = ns; saveState(); if (window.PF_FLUSH) await window.PF_FLUSH(); render(); })
+      .then(() => toast("Copia importada (respaldo previo guardado)"))
+      .catch(() => toast("Importación interrumpida: tus datos previos están en la copia automática"));
   }).catch(() => toast("Archivo no válido"));
   e.target.value = "";
 });
@@ -1317,7 +1321,23 @@ $("demoBtn").addEventListener("click", () => {
 $("wipeBtn").addEventListener("click", () => {
   if (!confirm("¿Borrar TODOS tus datos de Pereira Finance en este navegador? No se puede deshacer.")) return;
   if (!confirm("Última confirmación: se borran movimientos, cuentas, presupuestos, pagos, deudas y metas.")) return;
-  state = emptyState(); saveState(); render(); toast("Datos borrados"); /* emptyState siembra categorías base */
+  const bk = window.PF_BACKUPS && window.PF_DB ? window.PF_BACKUPS.createBackups(window.PF_DB, window.PF_VALIDATION) : null;
+  const wipe = () => { state = emptyState(); saveState(); render(); toast("Datos borrados (copia automática guardada)"); };
+  if (bk) bk.create("antes-de-borrar", state).then(wipe).catch(() => toast("Borrado cancelado: no se pudo crear la copia"));
+  else toast("Borrado cancelado: sin sistema de copias"); /* emptyState siembra categorías base */
+});
+
+$("restoreBackupBtn").addEventListener("click", async () => {
+  const bk = window.PF_BACKUPS && window.PF_DB ? window.PF_BACKUPS.createBackups(window.PF_DB, window.PF_VALIDATION) : null;
+  if (!bk) { toast("Sin sistema de copias"); return; }
+  const list = await bk.list();
+  if (!list.length) { toast("No hay copias automáticas todavía"); return; }
+  if (!confirm("Restaurar la copia del " + new Date(list[0].at).toLocaleString("es-ES") + " (" + list[0].reason + ")? Se guardará antes una copia del estado actual.")) return;
+  try {
+    const restored = await bk.restore(list[0].id);
+    await bk.create("antes-de-restaurar", state);
+    state = sanitizeState(restored); saveState(); render(); toast("Copia restaurada");
+  } catch (err) { toast("Restauración rechazada: " + err.message); }
 });
 
 /* ---------- Arranque ---------- */
@@ -1328,6 +1348,14 @@ render();
 /* Fase 2: IndexedDB es la fuente principal; al resolver, estado real y render */
 if (window.PF_BOOT) window.PF_BOOT.then((boot) => {
   if (boot && boot.state) { state = sanitizeState(boot.state) || emptyState(); render(); }
+  if (window.PF_BACKUPS && window.PF_DB) {
+    const bk = window.PF_BACKUPS.createBackups(window.PF_DB, window.PF_VALIDATION);
+    bk.pendingRecovery().then(async (rec) => {
+      if (rec && confirm("Se detectó una importación interrumpida. ¿Restaurar tus datos previos a ella?")) {
+        state = sanitizeState(rec.state); saveState(); render(); await bk.clearPending(); toast("Datos previos restaurados");
+      } else if (rec) { await bk.clearPending(); }
+    }).catch(() => {});
+  }
   if (window.PF_IDB_FALLBACK) toast("IndexedDB no disponible: modo de recuperación, exporta una copia");
 });
 
