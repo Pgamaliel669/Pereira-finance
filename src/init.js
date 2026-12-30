@@ -32,5 +32,12 @@
     return root.PF_BOOT.then(() => persister ? persister.persist(state) : null);
   };
   root.PF_FLUSH = function () { return persister ? persister.flush() : root.PF_BOOT; };
+  root.PF_PERSIST_STRICT = function (state) {
+    if (persister) return persister.persistStrict(state);
+    return root.PF_BOOT.then(() => {
+      if (!persister) throw new Error("IndexedDB no disponible para persistir");
+      return persister.persistStrict(state);
+    });
+  };
   root.addEventListener && root.addEventListener("beforeunload", () => { root.PF_FLUSH(); });
 })(window);

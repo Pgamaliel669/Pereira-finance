@@ -19,23 +19,28 @@
         throw new Error("verificación de escritura falló");
       lastError = null; return doc;
     }
-    function persist(state) {
+    function enqueue(state, strict) {
       const snapshot = JSON.parse(JSON.stringify(state));
-      queue = queue.then(async () => {
-        try { return await writeOnce(snapshot); }
+      const task = queue.then(async () => {
+        try { const doc = await writeOnce(snapshot); if (root) root.PF_PERSIST_ERROR = null; return doc; }
         catch (e1) {
-          try { return await writeOnce(snapshot); }
+          try { const doc = await writeOnce(snapshot); if (root) root.PF_PERSIST_ERROR = null; return doc; }
           catch (e2) {
             lastError = String(e2 && e2.message || e2);
             if (db.log) db.log({ event: "persist-error", error: lastError });
             if (root) root.PF_PERSIST_ERROR = lastError;
+            if (strict) throw e2; /* corrección auditoría: fallo visible */
             return null;
           }
         }
       });
-      return queue;
+      queue = task.catch(() => null); /* la cola sigue viva tras un fallo */
+      return task;
     }
-    return { persist, flush: () => queue,
+    function persist(state) { return enqueue(state, false); }
+    /* Escritura estricta: rechaza si no se confirma en IndexedDB. */
+    function persistStrict(state) { return enqueue(state, true); }
+    return { persist, persistStrict, flush: () => queue,
       setRevision: (r) => { revision = Math.max(revision, r || 0); },
       getRevision: () => revision, getLastError: () => lastError };
   }

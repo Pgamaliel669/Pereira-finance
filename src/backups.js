@@ -29,20 +29,30 @@
       return validation.validateState(entry.state);
     }
     async function restore(id) {
-      const entry = (await list()).find((b) => b.id === id) || (await list())[0];
+      if (!id) throw new Error("restauración rechazada: falta el id de la copia");
+      const entry = (await list()).find((b) => b.id === id);
+      if (!entry) throw new Error("restauración rechazada: copia no encontrada: " + id);
       const v = verify(entry);
       if (!v.ok) throw new Error("restauración rechazada: " + v.errors[0]);
       return clone(entry.state);
     }
     /* Importación protegida: copia previa -> marcador -> aplicar -> verificar.
        Si algo falla o se interrumpe, queda el marcador y la copia previa. */
-    async function guardedImport(currentState, newState, apply) {
+    async function guardedImport(currentState, newState, apply, confirmPersisted) {
       const backup = await create("antes-de-importar", currentState);
       await db.putMeta(PENDING, { at: new Date().toISOString(), backupId: backup.id });
       try {
         const v = validation.validateState(newState);
         if (!v.ok) throw new Error("importación no válida: " + v.errors[0]);
         await apply(clone(newState));
+        /* Corrección auditoría: el marcador solo se retira tras confirmar
+           persistencia completa e integridad del estado importado. */
+        if (confirmPersisted) {
+          const confirmed = await confirmPersisted(clone(newState));
+          if (confirmed === false) throw new Error("persistencia de la importación no confirmada");
+        }
+        const v2 = validation.validateState(newState);
+        if (!v2.ok) throw new Error("integridad tras importar no válida: " + v2.errors[0]);
         await db.putMeta(PENDING, null);
         return { backupId: backup.id };
       } catch (e) {
@@ -56,7 +66,15 @@
       return { pending: p, state: await restore(p.backupId) };
     }
     async function clearPending() { await db.putMeta(PENDING, null); }
-    return { list, create, verify, restore, guardedImport, pendingRecovery, clearPending, MAX };
+    /* Rechazo temporal: marcador y copia se conservan para reintentar. */
+    async function deferRecovery() {
+      const p = await db.getMeta(PENDING);
+      if (!p) return null;
+      const deferred = { ...p, deferredAt: new Date().toISOString() };
+      await db.putMeta(PENDING, deferred);
+      return deferred;
+    }
+    return { list, create, verify, restore, guardedImport, pendingRecovery, clearPending, deferRecovery, MAX };
   }
   const api = { createBackups };
   root.PF_BACKUPS = api;

@@ -1296,7 +1296,17 @@ $("importInput").addEventListener("change", (e) => {
     if (!confirm("La copia contiene " + total + " registros válidos. Se creará una copia automática de tus datos actuales y luego se importará. ¿Continuar?")) return;
     const bk = window.PF_BACKUPS && window.PF_DB ? window.PF_BACKUPS.createBackups(window.PF_DB, window.PF_VALIDATION) : null;
     if (!bk) { toast("Importación cancelada: sin sistema de copias"); return; }
-    bk.guardedImport(state, s, async (ns) => { state = ns; saveState(); if (window.PF_FLUSH) await window.PF_FLUSH(); render(); })
+    bk.guardedImport(state, s,
+      async (ns) => { state = ns; render(); await window.PF_PERSIST_STRICT(ns); },
+      async (ns) => {
+        const doc = await window.PF_DB.getState();
+        if (!doc || !doc.state) throw new Error("sin estado persistido tras importar");
+        if (window.PF_VALIDATION.checksum(doc.state) !== window.PF_VALIDATION.checksum(ns))
+          throw new Error("checksum persistido no coincide con lo importado");
+        const v = window.PF_VALIDATION.validateState(doc.state);
+        if (!v.ok) throw new Error("integridad persistida no válida: " + v.errors[0]);
+        return true;
+      })
       .then(() => toast("Copia importada (respaldo previo guardado)"))
       .catch(() => toast("Importación interrumpida: tus datos previos están en la copia automática"));
   }).catch(() => toast("Archivo no válido"));
@@ -1352,8 +1362,13 @@ if (window.PF_BOOT) window.PF_BOOT.then((boot) => {
     const bk = window.PF_BACKUPS.createBackups(window.PF_DB, window.PF_VALIDATION);
     bk.pendingRecovery().then(async (rec) => {
       if (rec && confirm("Se detectó una importación interrumpida. ¿Restaurar tus datos previos a ella?")) {
-        state = sanitizeState(rec.state); saveState(); render(); await bk.clearPending(); toast("Datos previos restaurados");
-      } else if (rec) { await bk.clearPending(); }
+        state = sanitizeState(rec.state);
+        await window.PF_PERSIST_STRICT(state); /* marcador solo tras persistir */
+        render(); await bk.clearPending(); toast("Datos previos restaurados");
+      } else if (rec) {
+        await bk.deferRecovery(); /* rechazo temporal: copia y marcador quedan */
+        toast("Recuperación aplazada: la copia previa se conserva");
+      }
     }).catch(() => {});
   }
   if (window.PF_IDB_FALLBACK) toast("IndexedDB no disponible: modo de recuperación, exporta una copia");
