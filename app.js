@@ -1274,26 +1274,63 @@ document.addEventListener("click", (e) => {
 
 /* ---------- Configuración: exportar / importar / demo / borrar ---------- */
 $("auditBtn").addEventListener("click", renderAudit);
-$("exportBtn").addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+function downloadJson(name, obj) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = url; a.download = "pereira-finance-copia.json"; a.click();
+  a.href = url; a.download = name; a.click();
   URL.revokeObjectURL(url);
-  toast("Copia exportada");
+}
+$("exportBtn").addEventListener("click", () => {
+  if (!confirm("Esta copia NO está cifrada: quien obtenga el archivo verá tus finanzas. ¿Exportar igualmente?")) return;
+  downloadJson("pereira-finance-copia-sin-cifrar.json", state);
+  toast("Copia sin cifrar exportada");
+});
+$("exportEncryptedBtn").addEventListener("click", async () => {
+  if (!window.PF_CRYPTO) { toast("Cifrado no disponible"); return; }
+  const pw = prompt("Contraseña para cifrar la copia (mínimo 8 caracteres). Si la olvidas, no se podrá recuperar:");
+  if (pw === null) return;
+  const pw2 = prompt("Repite la contraseña:");
+  if (pw2 === null) return;
+  if (pw !== pw2) { toast("Las contraseñas no coinciden; no se exportó nada"); return; }
+  try {
+    const env = await window.PF_CRYPTO.encryptState(state, pw);
+    downloadJson("pereira-finance-copia-cifrada.pfenc.json", env);
+    toast("Copia cifrada exportada (AES-256-GCM)");
+  } catch (err) { toast("No se pudo cifrar: " + err.message); }
 });
 $("importInput").addEventListener("change", (e) => {
   const file = e.target.files[0];
+  e.target.value = "";
   if (!file) return;
-  file.text().then((text) => {
-    const p = JSON.parse(text);
+  file.text().then(async (text) => {
+    let p;
+    try { p = JSON.parse(text); } catch (err) { toast("Archivo no válido: no es JSON"); return; }
+    let encrypted = false;
+    if (window.PF_CRYPTO && window.PF_CRYPTO.isEncrypted(p)) {
+      encrypted = true;
+      const pw = prompt("Contraseña de la copia cifrada:");
+      if (pw === null) { toast("Importación cancelada"); return; }
+      try { p = await window.PF_CRYPTO.decryptEnvelope(p, pw); }
+      catch (err) { toast("Importación rechazada: " + err.message); return; }
+    }
     const known = ["movements", "accounts", "budgets", "payments", "debts", "goals", "categories", "transfers"];
     if (!p || typeof p !== "object" || Array.isArray(p) || !known.some((k) => Array.isArray(p[k]))) {
       toast("Archivo no válido: no es una copia de Pereira Finance"); return;
     }
+    /* Informe de descartes antes de tocar nada; cancelar no aplica cambios */
+    const report = window.PF_CRYPTO ? window.PF_CRYPTO.analyzeImport(p) : null;
     const s = sanitizeState(p);
     const total = known.filter((k) => k !== "categories").reduce((n, k) => n + s[k].length, 0);
-    if (!confirm("La copia contiene " + total + " registros válidos. Se creará una copia automática de tus datos actuales y luego se importará. ¿Continuar?")) return;
+    let msg = (encrypted ? "Copia cifrada descifrada y autenticada. " : "Copia ANTIGUA sin cifrar. ")
+      + "Registros válidos a importar: " + total + ".";
+    if (report && report.totalRejected) {
+      msg += "\nDescartados: " + report.totalRejected + ":\n"
+        + report.rejected.slice(0, 15).map((r) => "- " + r.collection + " #" + (r.index + 1) + ": " + r.reason).join("\n")
+        + (report.totalRejected > 15 ? "\n… y " + (report.totalRejected - 15) + " más" : "");
+    }
+    msg += "\nSe creará una copia automática de tus datos actuales y luego se importará. ¿Continuar?";
+    if (!confirm(msg)) { toast("Importación cancelada: no se aplicó ningún cambio"); return; }
     const bk = window.PF_BACKUPS && window.PF_DB ? window.PF_BACKUPS.createBackups(window.PF_DB, window.PF_VALIDATION) : null;
     if (!bk) { toast("Importación cancelada: sin sistema de copias"); return; }
     bk.guardedImport(state, s,
@@ -1310,7 +1347,6 @@ $("importInput").addEventListener("change", (e) => {
       .then(() => toast("Copia importada (respaldo previo guardado)"))
       .catch(() => toast("Importación interrumpida: tus datos previos están en la copia automática"));
   }).catch(() => toast("Archivo no válido"));
-  e.target.value = "";
 });
 $("demoBtn").addEventListener("click", () => {
   if (!confirm("Se añadirán datos de EJEMPLO ficticios para probar la app. Podrás borrarlos con «Borrar todos mis datos». ¿Continuar?")) return;

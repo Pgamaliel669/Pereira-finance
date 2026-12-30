@@ -396,7 +396,8 @@
       <p class="note">Todo se guarda solo en este dispositivo (IndexedDB). Haz copia de vez en cuando.</p>
       <p class="note" id="persistStatus" role="status">IndexedDB: fuente principal de datos</p>
       <div class="form-actions">
-        <button class="btn primary" type="button" id="exportBtn">Exportar copia JSON</button>
+        <button class="btn primary" type="button" id="exportEncryptedBtn">Exportar copia cifrada</button>
+        <button class="btn ghost" type="button" id="exportBtn">Exportar JSON sin cifrar (antiguo)</button>
         <label class="btn ghost file-label">Importar copia
           <input id="importInput" type="file" accept="application/json" hidden>
         </label>
@@ -456,6 +457,7 @@
 <script src="src/sync.js"></script>
 <script src="src/persistence.js"></script>
 <script src="src/backups.js"></script>
+<script src="src/crypto-export.js"></script>
 <script src="src/ui.js"></script>
 <script src="src/init.js"></script>
 <script src="app.js"></script>
