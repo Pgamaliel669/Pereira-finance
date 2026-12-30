@@ -389,7 +389,8 @@
     </article>
     <article class="card panel">
       <h3>Tus datos</h3>
-      <p class="note">Todo se guarda solo en este navegador (localStorage). Haz copia de vez en cuando.</p>
+      <p class="note">Todo se guarda solo en este dispositivo (IndexedDB). Haz copia de vez en cuando.</p>
+      <p class="note" id="persistStatus" role="status">IndexedDB: fuente principal de datos</p>
       <div class="form-actions">
         <button class="btn primary" type="button" id="exportBtn">Exportar copia JSON</button>
         <label class="btn ghost file-label">Importar copia
@@ -449,6 +450,7 @@
 <script src="src/domains.js"></script>
 <script src="src/sync.js"></script>
 <script src="src/persistence.js"></script>
+<script src="src/ui.js"></script>
 <script src="src/init.js"></script>
 <script src="app.js"></script>
 </body>

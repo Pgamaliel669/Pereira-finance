@@ -91,15 +91,20 @@ function sanitizeState(p) {
     .filter((g) => g.targetCents !== null && g.targetCents > 0 && g.name);
   return s;
 }
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return sanitizeState(JSON.parse(raw)) || emptyState();
-  } catch (e) { /* JSON corrupto: estado vacío, la app no se rompe */ }
-  return emptyState();
-}
 let state = emptyState(); /* Fase 2: se rellena desde IndexedDB en el arranque */
-function saveState() { if (window.PF_PERSIST) window.PF_PERSIST(state); /* solo IndexedDB */ }
+function saveState() {
+  /* Fase 3: validación previa; estado inconsistente no se persiste */
+  if (window.PF_UI) {
+    const v = window.PF_UI.validateBeforeSave(state);
+    if (!v.ok) { toast("No se guardó: " + v.errors[0]); return; }
+  }
+  if (window.PF_PERSIST) window.PF_PERSIST(state).then(() => {
+    const el = $("persistStatus");
+    if (el) el.textContent = window.PF_PERSIST_ERROR
+      ? "Error al guardar en IndexedDB: exporta una copia"
+      : "Guardado en IndexedDB · " + new Date().toLocaleTimeString("es-ES");
+  });
+}
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 
 /* ---------- Dinero: euros <-> céntimos ---------- */
