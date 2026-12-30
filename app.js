@@ -99,7 +99,7 @@ function loadState() {
   return emptyState();
 }
 let state = loadState();
-function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); if (window.PF_PERSIST) window.PF_PERSIST(state); /* Fase 1: espejo IndexedDB */ }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 
 /* ---------- Dinero: euros <-> céntimos ---------- */

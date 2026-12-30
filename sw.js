@@ -1,14 +1,21 @@
 "use strict";
 /* Pereira Finance — Service Worker (PWA)
    Cachea solo los archivos propios de la app para funcionar sin conexión.
-   Los datos financieros viven en localStorage, nunca en la caché. */
+   Los datos viven en IndexedDB/localStorage, nunca en la caché. */
 
-const CACHE_NAME = "pereira-finance-v4"; /* v2.0.0: fuerza refresco al fusionar */
+const CACHE_NAME = "pereira-finance-independiente-f1"; /* v2.0.0: fuerza refresco al fusionar */
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
+  "./src/validation.js",
+  "./src/engine.js",
+  "./src/db.js",
+  "./src/migrations.js",
+  "./src/domains.js",
+  "./src/sync.js",
+  "./src/init.js",
   "./manifest.json",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png"
